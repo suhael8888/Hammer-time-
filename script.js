@@ -122,6 +122,25 @@ let score = 0;
 let levelTimer = 100;
 let levelBonusAwarded = false;
 let levelCleared = false;
+let gameOver = false;
+let unlockedLevel = Math.max(1, Number(localStorage.getItem("hammerTime_unlockedLevel")) || 1);
+let highScore = Number(localStorage.getItem("hammerTime_highScore")) || 0;
+
+function saveProgress() {
+  localStorage.setItem("hammerTime_unlockedLevel", String(unlockedLevel));
+  localStorage.setItem("hammerTime_highScore", String(highScore));
+}
+
+function updateLevelLockUI() {
+  levelCards.forEach((card) => {
+    const lvl = Number(card.dataset.level);
+    const locked = lvl > unlockedLevel;
+    card.disabled = locked;
+    card.style.opacity = locked ? "0.42" : "1";
+    card.style.cursor = locked ? "not-allowed" : "pointer";
+  });
+}
+updateLevelLockUI();
 let currentWave = 1;
 let maxWaves = 1;
 let exitGate = { x: 740, y: GROUND_Y, width: 58, height: 98, open: false };
@@ -141,6 +160,7 @@ function resetObjectives() {
   objectives.smashedTarget = false;
   objectives.defeatedAll = false;
   levelCleared = false;
+  gameOver = false;
 }
 
 function spawnLevelEntities(levelId) {
@@ -683,6 +703,9 @@ window.addEventListener("keydown", (e) => {
     keys.jump = true;
     triggerJump();
   }
+  if (code === "KeyR" && gameState === "playing" && (gameOver || levelCleared)) {
+    resetPlayer();
+  }
   if ((code === "KeyJ" || code === "Enter") && !e.repeat) {
     if (levelCleared && code === "Enter") {
       advanceToNextLevel();
@@ -1042,8 +1065,11 @@ function checkHammerCollisions() {
 
 function updateCombatEntities(dt) {
   if (player.invulnTimer > 0) player.invulnTimer = Math.max(0, player.invulnTimer - dt);
-  if (!levelCleared) {
+  if (!levelCleared && !gameOver) {
     levelTimer = Math.max(0, levelTimer - dt);
+    if (levelTimer <= 0) {
+      gameOver = true;
+    }
   }
 
   // Update moving & collapsing platforms
@@ -1145,7 +1171,7 @@ function updateCombatEntities(dt) {
       spawnDamageNumber(player.x, player.y - 110, `-${dmg}`, false, true);
       playTone(130, 0.14, "sawtooth", 0.09);
       if (player.hp <= 0) {
-        resetPlayer();
+        gameOver = true;
       }
     }
   }
@@ -1231,6 +1257,12 @@ function updateCombatEntities(dt) {
         levelBonusAwarded = true;
         const timeBonus = Math.round(levelTimer * 10);
         score += timeBonus + selectedLevel.id * 150;
+        if (selectedLevel.id >= unlockedLevel && selectedLevel.id < 10) {
+          unlockedLevel = selectedLevel.id + 1;
+        }
+        if (score > highScore) highScore = score;
+        saveProgress();
+        updateLevelLockUI();
       }
       playTone(720, 0.28, "triangle", 0.12);
     }
@@ -2046,6 +2078,23 @@ function drawObjectivesCard() {
 }
 
 function drawLevelClearedOverlay() {
+  if (gameOver) {
+    ctx.save();
+    ctx.fillStyle = "rgba(18, 6, 10, 0.8)";
+    ctx.fillRect(GAME_WIDTH / 2 - 200, GAME_HEIGHT / 2 - 70, 400, 140);
+    ctx.strokeStyle = "#ef4444";
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(GAME_WIDTH / 2 - 200, GAME_HEIGHT / 2 - 70, 400, 140);
+    ctx.textAlign = "center";
+    ctx.font = "700 30px Georgia, serif";
+    ctx.fillStyle = "#fca5a5";
+    ctx.fillText("GAME OVER", GAME_WIDTH / 2, GAME_HEIGHT / 2 - 14);
+    ctx.font = "600 14px 'Segoe UI', sans-serif";
+    ctx.fillStyle = "#f1f5f9";
+    ctx.fillText(`Best: ${highScore}  •  Press R to Retry`, GAME_WIDTH / 2, GAME_HEIGHT / 2 + 26);
+    ctx.restore();
+    return;
+  }
   if (!levelCleared) return;
   ctx.save();
   ctx.fillStyle = "rgba(10, 10, 18, 0.72)";
@@ -2061,7 +2110,7 @@ function drawLevelClearedOverlay() {
 
   ctx.font = "600 14px 'Segoe UI', sans-serif";
   ctx.fillStyle = "#e2e8f0";
-  ctx.fillText(`Score: ${score}  •  Press ENTER for Next Realm`, GAME_WIDTH / 2, GAME_HEIGHT / 2 + 26);
+  ctx.fillText(`Score: ${score}  •  Best: ${highScore}  •  ENTER: Next  •  R: Retry`, GAME_WIDTH / 2, GAME_HEIGHT / 2 + 26);
   ctx.restore();
 }
 
