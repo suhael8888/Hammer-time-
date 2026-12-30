@@ -32,7 +32,7 @@ const LEVEL_THEMES = {
   4: { name: "Collapsing Fortress", sky: ["#14151c", "#262833", "#383440", "#0e0f14"], moon: "#cbd5e1", floor: ["#33303b", "#1f1d26", "#0f0e14"] },
   5: { name: "Volcanic Battlefield", sky: ["#240b0b", "#4f1612", "#7a2414", "#1a0908"], moon: "#fed7aa", floor: ["#3d1c16", "#26100d", "#120706"] },
   6: { name: "Frozen Kingdom", sky: ["#0c1e33", "#1e3a5f", "#3b6e9c", "#0f2336"], moon: "#e0f2fe", floor: ["#7dd3fc", "#38bdf8", "#0c4a6e"] },
-  7: { name: "Sunspire Dunes", sky: ["#2b1912", "#6e381c", "#a65d28", "#26150e"], moon: "#fde68a", floor: ["#5e3f28", "#3d2819", "#1f130b"] },
+  7: { name: "Shadow Arena", sky: ["#090612", "#170e2b", "#2a1440", "#06040a"], moon: "#c4b5fd", floor: ["#1f182e", "#120d1c", "#08060c"] },
   8: { name: "Obsidian Gate", sky: ["#140c18", "#28132e", "#3d1828", "#0d0810"], moon: "#fda4af", floor: ["#261d29", "#17111a", "#0b080d"] },
   9: { name: "Astral Spire", sky: ["#0e0c29", "#1e1a54", "#3b2878", "#0b0a1c"], moon: "#e9d5ff", floor: ["#2a2547", "#19152e", "#0c0a1a"] },
   10: { name: "Throne of Titans", sky: ["#1a0e0a", "#472214", "#6e3a16", "#120a07"], moon: "#fef08a", floor: ["#3b2c20", "#241b13", "#120d09"] },
@@ -117,6 +117,8 @@ let damageNumbers = [];
 let nextEntityId = 1;
 let score = 0;
 let levelCleared = false;
+let currentWave = 1;
+let maxWaves = 1;
 let exitGate = { x: 740, y: GROUND_Y, width: 58, height: 98, open: false };
 
 const objectives = {
@@ -145,6 +147,8 @@ function spawnLevelEntities(levelId) {
   fallingRocks = [];
   rockSpawnTimer = 1.6;
   damageNumbers = [];
+  currentWave = 1;
+  maxWaves = 1;
   resetObjectives();
 
   exitGate = { x: 742, y: GROUND_Y, width: 58, height: 98, open: false };
@@ -295,7 +299,30 @@ function spawnLevelEntities(levelId) {
     return;
   }
 
-  // Other realms (Levels 7–10)
+  if (levelId === 7) {
+    // Level 7: Shadow Arena — enemy waves, hidden switch, moving platform & shadow creatures
+    maxWaves = 2;
+    platforms = [
+      { x: 220, y: 376, width: 130, height: 16, vx: 85, minX: 160, maxX: 340, deltaX: 0 },
+      { x: 470, y: 332, width: 125, height: 16, vx: 0, deltaX: 0 },
+    ];
+
+    switches = [
+      { id: nextEntityId++, x: 532, y: 332, width: 32, height: 28, active: false, hidden: true },
+    ];
+
+    obstacles = [
+      { id: nextEntityId++, x: 390, y: GROUND_Y, width: 42, height: 64, hp: 60, maxHp: 60, type: "pillar", hitFlash: 0, alive: true },
+    ];
+
+    enemies = [
+      { id: nextEntityId++, x: 460, y: GROUND_Y, vx: 0, vy: 0, width: 44, height: 66, hp: 90, maxHp: 90, speed: 68, dir: -1, hitFlash: 0, alive: true, variant: "shadow" },
+      { id: nextEntityId++, x: 640, y: GROUND_Y, vx: 0, vy: 0, width: 44, height: 66, hp: 90, maxHp: 90, speed: 72, dir: -1, hitFlash: 0, alive: true, variant: "shadow" },
+    ];
+    return;
+  }
+
+  // Other realms (Levels 8–10)
   platforms = [
     { x: 150, y: 378, width: 130, height: 18 },
     { x: 510, y: 365, width: 130, height: 18 },
@@ -344,7 +371,7 @@ function spawnLevelEntities(levelId) {
 }
 
 function resetPlayer() {
-  player.x = selectedLevel.id <= 6 ? 90 : GAME_WIDTH / 2;
+  player.x = selectedLevel.id <= 7 ? 90 : GAME_WIDTH / 2;
   player.y = GROUND_Y;
   player.vx = 0;
   player.vy = 0;
@@ -1021,10 +1048,33 @@ function updateCombatEntities(dt) {
     if (d.life <= 0) damageNumbers.splice(i, 1);
   }
 
-  // Update objective & Exit Gate state
+  // Update objective, enemy waves & Exit Gate state
   const aliveCount = enemies.filter((e) => e.alive).length;
+  if (aliveCount === 0 && currentWave < maxWaves) {
+    currentWave += 1;
+    spawnDamageNumber(GAME_WIDTH / 2, 180, `WAVE ${currentWave}!`, true, true);
+    for (let i = 0; i < 3; i++) {
+      enemies.push({
+        id: nextEntityId++,
+        x: 360 + i * 120,
+        y: GROUND_Y,
+        vx: 0,
+        vy: 0,
+        width: 44,
+        height: 66,
+        hp: 95,
+        maxHp: 95,
+        speed: 74 + i * 4,
+        dir: -1,
+        hitFlash: 0,
+        alive: true,
+        variant: "shadow",
+      });
+    }
+  }
+  const finalAlive = enemies.filter((e) => e.alive).length;
   const allSwitchesActive = switches.every((s) => s.active);
-  objectives.defeatedAll = aliveCount === 0;
+  objectives.defeatedAll = finalAlive === 0 && currentWave >= maxWaves;
   exitGate.open = objectives.defeatedAll && allSwitchesActive && (selectedLevel.id !== 1 || objectives.smashedTarget);
 
   if (exitGate.open && !levelCleared) {
@@ -1960,10 +2010,11 @@ function drawEnemies() {
     const isArmored = enemy.variant === "armored";
     const isFire = enemy.variant === "fire";
     const isIce = enemy.variant === "ice";
-    ctx.fillStyle = enemy.hitFlash > 0 ? "#fff7ed" : isGuardian ? "#0e7490" : isArmored ? "#334155" : isFire ? "#b91c1c" : isIce ? "#0284c7" : "#581c87";
+    const isShadow = enemy.variant === "shadow";
+    ctx.fillStyle = enemy.hitFlash > 0 ? "#fff7ed" : isGuardian ? "#0e7490" : isArmored ? "#334155" : isFire ? "#b91c1c" : isIce ? "#0284c7" : isShadow ? "#1e1b4b" : "#581c87";
     ctx.fillRect(x, y + 14, enemy.width, enemy.height - 14);
-    ctx.strokeStyle = isGuardian ? "#67e8f9" : isArmored ? "#cbd5e1" : isFire ? "#fbbf24" : isIce ? "#e0f2fe" : "#c084fc";
-    ctx.lineWidth = isGuardian || isArmored || isFire || isIce ? 3 : 2;
+    ctx.strokeStyle = isGuardian ? "#67e8f9" : isArmored ? "#cbd5e1" : isFire ? "#fbbf24" : isIce ? "#e0f2fe" : isShadow ? "#a78bfa" : "#c084fc";
+    ctx.lineWidth = isGuardian || isArmored || isFire || isIce || isShadow ? 3 : 2;
     ctx.strokeRect(x, y + 14, enemy.width, enemy.height - 14);
 
     // Head
