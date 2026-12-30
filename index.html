@@ -8,11 +8,97 @@
 </head>
 <body>
   <main class="game-container">
-    <h1 class="game-title">HAMMER TIME</h1>
-    <div class="canvas-wrapper">
+    <div class="game-stage">
       <canvas id="gameCanvas" width="800" height="600" aria-label="Hammer Time game screen"></canvas>
+
+      <!-- Main Menu Overlay -->
+      <section id="mainMenu" class="menu-overlay" aria-label="Main Menu">
+        <div class="menu-header">
+          <div class="title-ornament">&#10022; FORGE YOUR LEGEND &#10022;</div>
+          <h1 class="game-title">HAMMER TIME</h1>
+          <div class="title-divider"></div>
+        </div>
+
+        <nav class="menu-buttons" aria-label="Game Menu">
+          <button id="playBtn" class="fantasy-btn primary-btn" type="button">
+            <span class="btn-icon">&#9874;</span>
+            <span>Play Game</span>
+          </button>
+          <button id="levelsBtn" class="fantasy-btn" type="button">
+            <span class="btn-icon">&#10070;</span>
+            <span>Level Selection</span>
+          </button>
+          <button id="howToPlayBtn" class="fantasy-btn" type="button">
+            <span class="btn-icon">&#10023;</span>
+            <span>How to Play</span>
+          </button>
+          <button id="soundBtn" class="fantasy-btn sound-btn" type="button" aria-pressed="true">
+            <span id="soundIcon" class="btn-icon">&#128266;</span>
+            <span id="soundLabel">Sound: ON</span>
+          </button>
+        </nav>
+
+        <div class="selected-badge">
+          Selected Realm: <strong id="selectedLevelLabel">Ironwood Keep</strong>
+        </div>
+      </section>
+
+      <!-- Level Selection Modal -->
+      <section id="levelsModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="levelsHeading">
+        <div class="modal-panel">
+          <h2 id="levelsHeading" class="modal-title">Level Selection</h2>
+          <div class="title-divider small"></div>
+          <div class="level-grid">
+            <button class="level-card active" type="button" data-level="1" data-name="Ironwood Keep">
+              <span class="level-num">I</span>
+              <span class="level-name">Ironwood Keep</span>
+              <span class="level-diff easy">Squire</span>
+            </button>
+            <button class="level-card" type="button" data-level="2" data-name="Emberforge Cavern">
+              <span class="level-num">II</span>
+              <span class="level-name">Emberforge Cavern</span>
+              <span class="level-diff medium">Knight</span>
+            </button>
+            <button class="level-card" type="button" data-level="3" data-name="Stormpeak Citadel">
+              <span class="level-num">III</span>
+              <span class="level-name">Stormpeak Citadel</span>
+              <span class="level-diff hard">Champion</span>
+            </button>
+          </div>
+          <button class="fantasy-btn close-modal-btn" type="button" data-close="levelsModal">
+            Back to Menu
+          </button>
+        </div>
+      </section>
+
+      <!-- How to Play Modal -->
+      <section id="howToPlayModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="howToHeading">
+        <div class="modal-panel">
+          <h2 id="howToHeading" class="modal-title">How to Play</h2>
+          <div class="title-divider small"></div>
+          <ul class="instructions-list">
+            <li><span class="key-badge">A / D</span> or <span class="key-badge">&larr; / &rarr;</span> &mdash; Move your warrior</li>
+            <li><span class="key-badge">W</span> / <span class="key-badge">Space</span> &mdash; Jump over hazards</li>
+            <li><span class="key-badge">Click</span> / <span class="key-badge">J</span> &mdash; Swing the War Hammer</li>
+            <li>Smash cursed foes and forge relics before time runs out!</li>
+          </ul>
+          <button class="fantasy-btn close-modal-btn" type="button" data-close="howToPlayModal">
+            Back to Menu
+          </button>
+        </div>
+      </section>
+
+      <!-- Active Game HUD -->
+      <div id="gameHud" class="game-hud hidden">
+        <div class="hud-info">
+          <span class="hud-realm" id="hudLevelName">Ironwood Keep</span>
+          <span class="hud-status">Arena Ready</span>
+        </div>
+        <button id="backToMenuBtn" class="fantasy-btn hud-btn" type="button">
+          Menu
+        </button>
+      </div>
     </div>
-    <p class="game-hint">Phase 1 Setup &mdash; Basic Game Loop Active</p>
   </main>
 
   <script src="script.js"></script>
