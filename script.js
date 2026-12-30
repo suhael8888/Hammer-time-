@@ -29,7 +29,7 @@ const LEVEL_THEMES = {
   1: { name: "Ironwood Keep", sky: ["#131326", "#262040", "#3b2638", "#12101a"], moon: "#fff1c9", floor: ["#2f2a38", "#1d1a24", "#0d0c12"] },
   2: { name: "Forge of Destruction", sky: ["#1c0e13", "#3b171b", "#521e14", "#14090d"], moon: "#ffbf75", floor: ["#3a2323", "#241315", "#12090a"] },
   3: { name: "Crystal Cavern", sky: ["#091326", "#13294b", "#1e3a5f", "#080f1d"], moon: "#a5f3fc", floor: ["#1e2f47", "#121e30", "#080e18"] },
-  4: { name: "Sunken Sanctum", sky: ["#091a20", "#113640", "#164e54", "#091518"], moon: "#99f6e4", floor: ["#1d3338", "#122126", "#0a1216"] },
+  4: { name: "Collapsing Fortress", sky: ["#14151c", "#262833", "#383440", "#0e0f14"], moon: "#cbd5e1", floor: ["#33303b", "#1f1d26", "#0f0e14"] },
   5: { name: "Frostfang Ridge", sky: ["#122138", "#27476e", "#3d6b99", "#132030"], moon: "#f0f9ff", floor: ["#4b6584", "#2f4159", "#182230"] },
   6: { name: "Blightmoor Marsh", sky: ["#101c13", "#1f3622", "#314d28", "#0d140f"], moon: "#d9f99d", floor: ["#263324", "#172016", "#0d120c"] },
   7: { name: "Sunspire Dunes", sky: ["#2b1912", "#6e381c", "#a65d28", "#26150e"], moon: "#fde68a", floor: ["#5e3f28", "#3d2819", "#1f130b"] },
@@ -111,6 +111,8 @@ let obstacles = [];
 let platforms = [];
 let switches = [];
 let lavaZones = [];
+let fallingRocks = [];
+let rockSpawnTimer = 1.6;
 let damageNumbers = [];
 let nextEntityId = 1;
 let score = 0;
@@ -140,6 +142,8 @@ function spawnLevelEntities(levelId) {
   platforms = [];
   switches = [];
   lavaZones = [];
+  fallingRocks = [];
+  rockSpawnTimer = 1.6;
   damageNumbers = [];
   resetObjectives();
 
@@ -220,7 +224,27 @@ function spawnLevelEntities(levelId) {
     return;
   }
 
-  // Other realms (Levels 4–10)
+  if (levelId === 4) {
+    // Level 4: Collapsing Fortress — armored guards, falling rocks, collapsing platforms, destructible walls
+    platforms = [
+      { x: 170, y: 392, width: 120, height: 16, vx: 0, deltaX: 0, collapsible: true, triggered: false, collapseTimer: 0, respawnTimer: 0, fallen: false },
+      { x: 350, y: 342, width: 130, height: 16, vx: 0, deltaX: 0, collapsible: true, triggered: false, collapseTimer: 0, respawnTimer: 0, fallen: false },
+      { x: 540, y: 382, width: 115, height: 16, vx: 0, deltaX: 0, collapsible: true, triggered: false, collapseTimer: 0, respawnTimer: 0, fallen: false },
+    ];
+
+    obstacles = [
+      { id: nextEntityId++, x: 295, y: GROUND_Y, width: 42, height: 108, hp: 70, maxHp: 70, type: "wall", hitFlash: 0, alive: true },
+      { id: nextEntityId++, x: 590, y: GROUND_Y, width: 42, height: 108, hp: 70, maxHp: 70, type: "wall", hitFlash: 0, alive: true },
+    ];
+
+    enemies = [
+      { id: nextEntityId++, x: 430, y: GROUND_Y, vx: 0, vy: 0, width: 48, height: 72, hp: 105, maxHp: 105, speed: 50, dir: -1, hitFlash: 0, alive: true, variant: "armored" },
+      { id: nextEntityId++, x: 650, y: GROUND_Y, vx: 0, vy: 0, width: 48, height: 72, hp: 105, maxHp: 105, speed: 54, dir: -1, hitFlash: 0, alive: true, variant: "armored" },
+    ];
+    return;
+  }
+
+  // Other realms (Levels 5–10)
   platforms = [
     { x: 150, y: 378, width: 130, height: 18 },
     { x: 510, y: 365, width: 130, height: 18 },
@@ -269,7 +293,7 @@ function spawnLevelEntities(levelId) {
 }
 
 function resetPlayer() {
-  player.x = selectedLevel.id <= 3 ? 90 : GAME_WIDTH / 2;
+  player.x = selectedLevel.id <= 4 ? 90 : GAME_WIDTH / 2;
   player.y = GROUND_Y;
   player.vx = 0;
   player.vy = 0;
@@ -628,6 +652,7 @@ function updatePlayer(dt) {
   let landed = false;
   if (player.vy >= 0) {
     for (const plat of platforms) {
+      if (plat.fallen) continue;
       const withinX = player.x + player.halfWidth * 0.6 > plat.x && player.x - player.halfWidth * 0.6 < plat.x + plat.width;
       const crossedTop = prevY <= plat.y + 10 && player.y >= plat.y;
       if (withinX && crossedTop) {
@@ -640,6 +665,10 @@ function updatePlayer(dt) {
         player.x += plat.deltaX || 0;
         player.vy = 0;
         player.onGround = true;
+        if (plat.collapsible && !plat.triggered) {
+          plat.triggered = true;
+          plat.collapseTimer = 0.85;
+        }
         landed = true;
         break;
       }
@@ -788,7 +817,20 @@ function checkHammerCollisions() {
         obs.alive = false;
         objectives.smashedTarget = true;
         score += (obs.type === "crystal" ? 65 : 40) * selectedLevel.id;
-        if (obs.type === "crystal") {
+        if (obs.type === "wall") {
+      ctx.fillStyle = obs.hitFlash > 0 ? "#fef08a" : "#3f3b48";
+      ctx.fillRect(x, y, obs.width, obs.height);
+      ctx.strokeStyle = "#94a3b8";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x, y, obs.width, obs.height);
+      // Cracked fortress bricks
+      ctx.strokeStyle = "#1e1b24";
+      ctx.beginPath();
+      ctx.moveTo(x + 8, y + 22);
+      ctx.lineTo(x + obs.width - 10, y + 48);
+      ctx.lineTo(x + 14, y + 78);
+      ctx.stroke();
+    } else if (obs.type === "crystal") {
           hammer.energy = Math.min(hammer.maxEnergy, hammer.energy + 25);
           spawnDamageNumber(obs.x, obs.y - 45, "+25 ENERGY", false, false);
         }
@@ -814,8 +856,24 @@ function checkHammerCollisions() {
 }
 
 function updateCombatEntities(dt) {
-  // Update moving platforms
+  // Update moving & collapsing platforms
   for (const plat of platforms) {
+    if (plat.collapsible) {
+      if (plat.triggered && !plat.fallen) {
+        plat.collapseTimer -= dt;
+        if (plat.collapseTimer <= 0) {
+          plat.fallen = true;
+          plat.respawnTimer = 3.2;
+          spawnDust(plat.x + plat.width / 2, plat.y, 10);
+        }
+      } else if (plat.fallen) {
+        plat.respawnTimer -= dt;
+        if (plat.respawnTimer <= 0) {
+          plat.fallen = false;
+          plat.triggered = false;
+        }
+      }
+    }
     if (plat.vx) {
       const prevX = plat.x;
       plat.x += plat.vx * dt;
@@ -864,6 +922,37 @@ function updateCombatEntities(dt) {
 
   for (const obs of obstacles) {
     if (obs.hitFlash > 0) obs.hitFlash = Math.max(0, obs.hitFlash - dt);
+  }
+
+  // Timed falling rocks in Level 4: Collapsing Fortress
+  if (selectedLevel.id === 4) {
+    rockSpawnTimer -= dt;
+    if (rockSpawnTimer <= 0) {
+      rockSpawnTimer = 2.1 + Math.random() * 1.1;
+      fallingRocks.push({
+        x: 160 + Math.random() * 480,
+        y: -28,
+        vy: 140,
+        radius: 16 + Math.random() * 6,
+      });
+    }
+    for (let i = fallingRocks.length - 1; i >= 0; i--) {
+      const r = fallingRocks[i];
+      r.vy += 420 * dt;
+      r.y += r.vy * dt;
+      const distPlayer = Math.hypot(r.x - player.x, r.y - (player.y - 44));
+      if (distPlayer < r.radius + 24) {
+        screenShake = 8;
+        spawnDust(r.x, r.y, 10);
+        player.vx = (player.x < r.x ? -1 : 1) * 260;
+        player.vy = -180;
+        playTone(120, 0.16, "sawtooth", 0.1);
+        fallingRocks.splice(i, 1);
+      } else if (r.y >= GROUND_Y - r.radius * 0.4) {
+        spawnDust(r.x, GROUND_Y, 8);
+        fallingRocks.splice(i, 1);
+      }
+    }
   }
 
   for (let i = damageNumbers.length - 1; i >= 0; i--) {
@@ -1502,16 +1591,37 @@ function drawSwitches() {
 
 function drawPlatforms() {
   for (const plat of platforms) {
+    if (plat.fallen) continue;
     ctx.save();
-    ctx.fillStyle = "#4b382a";
-    ctx.fillRect(plat.x, plat.y, plat.width, plat.height);
-    ctx.strokeStyle = "#d9a952";
+    const shakeX = plat.triggered ? (Math.random() - 0.5) * 5 : 0;
+    ctx.fillStyle = plat.collapsible ? "#4a3f46" : "#4b382a";
+    ctx.fillRect(plat.x + shakeX, plat.y, plat.width, plat.height);
+    ctx.strokeStyle = plat.triggered ? "#f87171" : "#d9a952";
     ctx.lineWidth = 2;
-    ctx.strokeRect(plat.x, plat.y, plat.width, plat.height);
-    // Support brackets
+    ctx.strokeRect(plat.x + shakeX, plat.y, plat.width, plat.height);
     ctx.fillStyle = "#2b211a";
-    ctx.fillRect(plat.x + 12, plat.y + plat.height, 10, 14);
-    ctx.fillRect(plat.x + plat.width - 22, plat.y + plat.height, 10, 14);
+    ctx.fillRect(plat.x + shakeX + 12, plat.y + plat.height, 10, 14);
+    ctx.fillRect(plat.x + shakeX + plat.width - 22, plat.y + plat.height, 10, 14);
+    ctx.restore();
+  }
+}
+
+function drawFallingRocks() {
+  for (const r of fallingRocks) {
+    ctx.save();
+    // Warning shadow on ground
+    ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+    ctx.beginPath();
+    ctx.ellipse(r.x, GROUND_Y + 2, r.radius, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Falling rock boulder
+    ctx.fillStyle = "#475569";
+    ctx.beginPath();
+    ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#94a3b8";
+    ctx.lineWidth = 2;
+    ctx.stroke();
     ctx.restore();
   }
 }
@@ -1639,6 +1749,31 @@ function drawObjectivesCard() {
       ctx.fillText(`${item.done ? "✓" : "○"} ${item.text}`, 28, y);
     });
     ctx.restore();
+  } else if (selectedLevel.id === 4) {
+    const items = [
+      { done: objectives.smashedTarget, text: "Break Destructible Wall" },
+      { done: objectives.defeatedAll, text: "Defeat Armored Guards" },
+      { done: levelCleared, text: "Escape the Fortress Gate" },
+    ];
+
+    ctx.save();
+    ctx.fillStyle = "rgba(14, 15, 22, 0.84)";
+    ctx.strokeStyle = "rgba(203, 213, 225, 0.65)";
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(16, 78, 228, 78);
+    ctx.strokeRect(16, 78, 228, 78);
+
+    ctx.font = "700 11px Georgia, serif";
+    ctx.fillStyle = "#e2e8f0";
+    ctx.fillText("FORTRESS OBJECTIVES", 28, 96);
+
+    ctx.font = "600 11px 'Segoe UI', sans-serif";
+    items.forEach((item, idx) => {
+      const y = 115 + idx * 16;
+      ctx.fillStyle = item.done ? "#86efac" : "#f1f5f9";
+      ctx.fillText(`${item.done ? "✓" : "○"} ${item.text}`, 28, y);
+    });
+    ctx.restore();
   }
 }
 
@@ -1668,7 +1803,20 @@ function drawObstacles() {
     const x = obs.x - obs.width / 2;
     const y = obs.y - obs.height;
     ctx.save();
-    if (obs.type === "crystal") {
+    if (obs.type === "wall") {
+      ctx.fillStyle = obs.hitFlash > 0 ? "#fef08a" : "#3f3b48";
+      ctx.fillRect(x, y, obs.width, obs.height);
+      ctx.strokeStyle = "#94a3b8";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x, y, obs.width, obs.height);
+      // Cracked fortress bricks
+      ctx.strokeStyle = "#1e1b24";
+      ctx.beginPath();
+      ctx.moveTo(x + 8, y + 22);
+      ctx.lineTo(x + obs.width - 10, y + 48);
+      ctx.lineTo(x + 14, y + 78);
+      ctx.stroke();
+    } else if (obs.type === "crystal") {
       ctx.fillStyle = obs.hitFlash > 0 ? "#ffffff" : "rgba(34, 211, 238, 0.85)";
       ctx.shadowColor = "#22d3ee";
       ctx.shadowBlur = 14;
@@ -1742,10 +1890,11 @@ function drawEnemies() {
 
     // Body
     const isGuardian = enemy.variant === "guardian";
-    ctx.fillStyle = enemy.hitFlash > 0 ? "#fff7ed" : isGuardian ? "#0e7490" : "#581c87";
+    const isArmored = enemy.variant === "armored";
+    ctx.fillStyle = enemy.hitFlash > 0 ? "#fff7ed" : isGuardian ? "#0e7490" : isArmored ? "#334155" : "#581c87";
     ctx.fillRect(x, y + 14, enemy.width, enemy.height - 14);
-    ctx.strokeStyle = isGuardian ? "#67e8f9" : "#c084fc";
-    ctx.lineWidth = isGuardian ? 3 : 2;
+    ctx.strokeStyle = isGuardian ? "#67e8f9" : isArmored ? "#cbd5e1" : "#c084fc";
+    ctx.lineWidth = isGuardian || isArmored ? 3 : 2;
     ctx.strokeRect(x, y + 14, enemy.width, enemy.height - 14);
 
     // Head
@@ -1866,6 +2015,7 @@ function draw() {
     drawTorch(90, 385);
     drawLavaZones();
     drawPlatforms();
+    drawFallingRocks();
     drawSwitches();
     drawExitGate();
     drawObstacles();
