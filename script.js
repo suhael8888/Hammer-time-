@@ -35,7 +35,7 @@ const LEVEL_THEMES = {
   7: { name: "Shadow Arena", sky: ["#090612", "#170e2b", "#2a1440", "#06040a"], moon: "#c4b5fd", floor: ["#1f182e", "#120d1c", "#08060c"] },
   8: { name: "Mechanical Dungeon", sky: ["#141312", "#262320", "#3a3228", "#0f0e0d"], moon: "#fcd34d", floor: ["#3b3630", "#24201c", "#12100e"] },
   9: { name: "Dragon's Stronghold", sky: ["#1f0709", "#4a1014", "#731e18", "#140507"], moon: "#fca5a5", floor: ["#3b171b", "#240d10", "#120608"] },
-  10: { name: "Throne of Titans", sky: ["#1a0e0a", "#472214", "#6e3a16", "#120a07"], moon: "#fef08a", floor: ["#3b2c20", "#241b13", "#120d09"] },
+  10: { name: "Final Hammer Champion", sky: ["#1a0e0a", "#472214", "#6e3a16", "#120a07"], moon: "#fef08a", floor: ["#3b2c20", "#241b13", "#120d09"] },
 };
 
 // Game State
@@ -376,7 +376,42 @@ function spawnLevelEntities(levelId) {
     return;
   }
 
-  // Other realms (Level 10)
+  if (levelId === 10) {
+    // Level 10: Final Hammer Champion — boss arena, protective barriers, falling rocks & powerful Hammer Champion
+    platforms = [
+      { x: 130, y: 376, width: 130, height: 16, vx: 0, deltaX: 0 },
+      { x: 540, y: 376, width: 130, height: 16, vx: 0, deltaX: 0 },
+    ];
+
+    obstacles = [
+      { id: nextEntityId++, x: 250, y: GROUND_Y, width: 42, height: 78, hp: 90, maxHp: 90, type: "metal", hitFlash: 0, alive: true },
+      { id: nextEntityId++, x: 550, y: GROUND_Y, width: 42, height: 78, hp: 90, maxHp: 90, type: "metal", hitFlash: 0, alive: true },
+    ];
+
+    enemies = [
+      {
+        id: nextEntityId++,
+        x: 610,
+        y: GROUND_Y,
+        vx: 0,
+        vy: 0,
+        width: 72,
+        height: 112,
+        hp: 420,
+        maxHp: 420,
+        speed: 78,
+        dir: -1,
+        hitFlash: 0,
+        alive: true,
+        variant: "boss",
+        patternTimer: 2.6,
+        vulnerableTimer: 0,
+      },
+    ];
+    return;
+  }
+
+  // Fallback for any other level
   platforms = [
     { x: 150, y: 378, width: 130, height: 18 },
     { x: 510, y: 365, width: 130, height: 18 },
@@ -425,7 +460,7 @@ function spawnLevelEntities(levelId) {
 }
 
 function resetPlayer() {
-  player.x = selectedLevel.id <= 9 ? 90 : GAME_WIDTH / 2;
+  player.x = 90;
   player.y = GROUND_Y;
   player.vx = 0;
   player.vy = 0;
@@ -910,16 +945,17 @@ function checkHammerCollisions() {
     if (circleIntersectsRect(hammer.headX, hammer.headY, hitRadius, rx, ry, enemy.width, enemy.height)) {
       hammer.hitIds.add(enemy.id);
       const { total, isCrit } = calculateDamage();
-      enemy.hp -= total;
+      const dmg = enemy.vulnerableTimer > 0 ? total * 2 : total;
+      enemy.hp -= dmg;
       enemy.hitFlash = 0.16;
 
       // Apply impact force / knockback
       const impactForce = isHeavy ? 380 : 220;
-      enemy.vx = player.facing * impactForce;
-      enemy.vy = isHeavy ? -240 : -130;
+      enemy.vx = player.facing * (enemy.variant === "boss" ? impactForce * 0.45 : impactForce);
+      enemy.vy = enemy.variant === "boss" ? -100 : isHeavy ? -240 : -130;
 
       spawnSparks(enemy.x, enemy.y - enemy.height * 0.5, isHeavy ? 18 : 10);
-      spawnDamageNumber(enemy.x, enemy.y - enemy.height - 10, total, isCrit, isHeavy);
+      spawnDamageNumber(enemy.x, enemy.y - enemy.height - 10, dmg, isCrit || enemy.vulnerableTimer > 0, isHeavy);
       screenShake = Math.max(screenShake, isHeavy ? 11 : 6);
       playTone(isHeavy ? 120 : 200, 0.12, "square", 0.1);
 
@@ -1043,6 +1079,25 @@ function updateCombatEntities(dt) {
       enemy.vy = 0;
     }
 
+    // Boss AI: attack patterns + vulnerable moments
+    if (enemy.variant === "boss") {
+      if (enemy.vulnerableTimer > 0) {
+        enemy.vulnerableTimer = Math.max(0, enemy.vulnerableTimer - dt);
+        enemy.speed = 18;
+      } else {
+        enemy.speed = 78;
+        enemy.patternTimer -= dt;
+        if (enemy.patternTimer <= 0) {
+          enemy.patternTimer = 3.2;
+          enemy.vy = -440;
+          enemy.vx = (player.x < enemy.x ? -1 : 1) * 210;
+          enemy.vulnerableTimer = 1.4;
+          screenShake = 6;
+          spawnDust(enemy.x, GROUND_Y, 12);
+        }
+      }
+    }
+
     // Simple patrol when not knocked back
     if (Math.abs(enemy.vx) < 25) {
       enemy.x += enemy.dir * enemy.speed * dt;
@@ -1062,8 +1117,8 @@ function updateCombatEntities(dt) {
     if (obs.hitFlash > 0) obs.hitFlash = Math.max(0, obs.hitFlash - dt);
   }
 
-  // Timed falling rocks (Level 4) / ice blocks (Level 6)
-  if (selectedLevel.id === 4 || selectedLevel.id === 6) {
+  // Timed falling rocks (Level 4) / ice blocks (Level 6) / boss magma (Level 10)
+  if (selectedLevel.id === 4 || selectedLevel.id === 6 || selectedLevel.id === 10) {
     rockSpawnTimer -= dt;
     if (rockSpawnTimer <= 0) {
       rockSpawnTimer = selectedLevel.id === 6 ? 2.2 + Math.random() * 1.2 : 2.1 + Math.random() * 1.1;
@@ -1960,7 +2015,7 @@ function drawLevelClearedOverlay() {
   ctx.textAlign = "center";
   ctx.font = "700 30px Georgia, serif";
   ctx.fillStyle = "#ffe299";
-  ctx.fillText("REALM CLEARED!", GAME_WIDTH / 2, GAME_HEIGHT / 2 - 14);
+  ctx.fillText(selectedLevel.id === 10 ? "CHAMPION OF THE REALMS!" : "REALM CLEARED!", GAME_WIDTH / 2, GAME_HEIGHT / 2 - 14);
 
   ctx.font = "600 14px 'Segoe UI', sans-serif";
   ctx.fillStyle = "#e2e8f0";
@@ -2066,10 +2121,11 @@ function drawEnemies() {
     const isIce = enemy.variant === "ice";
     const isShadow = enemy.variant === "shadow";
     const isMech = enemy.variant === "mech";
-    ctx.fillStyle = enemy.hitFlash > 0 ? "#fff7ed" : isGuardian ? "#0e7490" : isArmored ? "#334155" : isFire ? "#b91c1c" : isIce ? "#0284c7" : isShadow ? "#1e1b4b" : isMech ? "#78350f" : "#581c87";
+    const isBoss = enemy.variant === "boss";
+    ctx.fillStyle = enemy.hitFlash > 0 ? "#fff7ed" : isBoss ? (enemy.vulnerableTimer > 0 ? "#f59e0b" : "#450a0a") : isGuardian ? "#0e7490" : isArmored ? "#334155" : isFire ? "#b91c1c" : isIce ? "#0284c7" : isShadow ? "#1e1b4b" : isMech ? "#78350f" : "#581c87";
     ctx.fillRect(x, y + 14, enemy.width, enemy.height - 14);
-    ctx.strokeStyle = isGuardian ? "#67e8f9" : isArmored ? "#cbd5e1" : isFire ? "#fbbf24" : isIce ? "#e0f2fe" : isShadow ? "#a78bfa" : isMech ? "#fcd34d" : "#c084fc";
-    ctx.lineWidth = isGuardian || isArmored || isFire || isIce || isShadow || isMech ? 3 : 2;
+    ctx.strokeStyle = isBoss ? "#fde047" : isGuardian ? "#67e8f9" : isArmored ? "#cbd5e1" : isFire ? "#fbbf24" : isIce ? "#e0f2fe" : isShadow ? "#a78bfa" : isMech ? "#fcd34d" : "#c084fc";
+    ctx.lineWidth = isBoss || isGuardian || isArmored || isFire || isIce || isShadow || isMech ? 3 : 2;
     ctx.strokeRect(x, y + 14, enemy.width, enemy.height - 14);
 
     // Head
@@ -2137,6 +2193,25 @@ function drawCombatHud() {
   const hReady = 1 - hammer.heavyCooldown / 1.15;
   ctx.fillStyle = hReady >= 1 ? "#f97316" : "#64748b";
   ctx.fillRect(barX, barY + 30, barW * Math.max(0, hReady), barH);
+
+  // Boss health bar on Level 10
+  const boss = enemies.find((e) => e.alive && e.variant === "boss");
+  if (boss) {
+    const bw = 420;
+    const bx = GAME_WIDTH / 2 - bw / 2;
+    const by = 46;
+    ctx.textAlign = "center";
+    ctx.font = "700 13px Georgia, serif";
+    ctx.fillStyle = boss.vulnerableTimer > 0 ? "#fde047" : "#fca5a5";
+    ctx.fillText(boss.vulnerableTimer > 0 ? "HAMMER CHAMPION — VULNERABLE! (2x DMG)" : "FINAL HAMMER CHAMPION", GAME_WIDTH / 2, by - 7);
+    ctx.fillStyle = "rgba(0,0,0,0.72)";
+    ctx.fillRect(bx, by, bw, 14);
+    ctx.fillStyle = boss.vulnerableTimer > 0 ? "#f59e0b" : "#dc2626";
+    ctx.fillRect(bx, by, bw * Math.max(0, boss.hp / boss.maxHp), 14);
+    ctx.strokeStyle = "#fde047";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(bx, by, bw, 14);
+  }
 
   // Hammer Energy bar (bottom center)
   const eW = 160;
