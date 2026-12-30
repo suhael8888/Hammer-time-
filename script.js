@@ -77,6 +77,24 @@ const player = {
   coyoteTimer: 0,
 };
 
+// Giant Hammer Physics (angular velocity, acceleration, inertia, momentum)
+const hammer = {
+  angle: -0.35,
+  angularVelocity: 0,
+  angularAcceleration: 0,
+  inertia: 1.85,
+  damping: 3.4,
+  restAngle: -0.35,
+  springStiffness: 14,
+  swingTorque: 0,
+  swingTimer: 0,
+  swingDuration: 0.34,
+  hasHitGround: false,
+  prevPlayerVx: 0,
+  trail: [],
+  sparks: [],
+};
+
 function resetPlayer() {
   player.x = GAME_WIDTH / 2;
   player.y = GROUND_Y;
@@ -89,6 +107,16 @@ function resetPlayer() {
   player.squashX = 1;
   player.squashY = 1;
   player.coyoteTimer = 0;
+
+  hammer.angle = hammer.restAngle;
+  hammer.angularVelocity = 0;
+  hammer.angularAcceleration = 0;
+  hammer.swingTorque = 0;
+  hammer.swingTimer = 0;
+  hammer.hasHitGround = false;
+  hammer.prevPlayerVx = 0;
+  hammer.trail = [];
+  hammer.sparks = [];
 }
 
 // Audio Context (lazy initialized on user interaction)
@@ -191,11 +219,32 @@ function spawnDust(x, y, count = 6) {
   }
 }
 
+function spawnSparks(x, y, count = 12) {
+  for (let i = 0; i < count; i++) {
+    const angle = -Math.PI * Math.random();
+    const speed = 120 + Math.random() * 240;
+    hammer.sparks.push({
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - 40,
+      size: 2 + Math.random() * 3,
+      life: 0.25 + Math.random() * 0.28,
+      maxLife: 0.53,
+    });
+  }
+}
+
 function triggerAttack() {
-  if (gameState !== "playing" || player.attackTimer > 0) return;
+  if (gameState !== "playing" || hammer.swingTimer > 0) return;
   player.attackTimer = player.attackDuration;
+  hammer.swingTimer = hammer.swingDuration;
+  hammer.hasHitGround = false;
+  // Wind-up impulse then powerful forward torque
+  hammer.angularVelocity = -5.5;
+  hammer.swingTorque = 56;
   slamTimer = player.attackDuration;
-  screenShake = 6;
+  screenShake = 5;
   playHammerSlam();
 }
 
@@ -389,6 +438,97 @@ function updatePlayer(dt) {
   } else {
     player.state = "idle";
   }
+
+  // Update giant hammer rotational physics
+  updateHammer(dt);
+}
+
+function updateHammer(dt) {
+  // Linear acceleration of the warrior creates inertial lag on the hammer
+  const playerAccelX = dt > 0 ? (player.vx - hammer.prevPlayerVx) / dt : 0;
+  hammer.prevPlayerVx = player.vx;
+
+  const inertiaTorque = -playerAccelX * player.facing * 0.0085;
+  const airTiltTorque = !player.onGround ? Math.max(-1, Math.min(1, player.vy / 650)) * 5.2 : 0;
+  const runBobTorque =
+    player.state === "run" ? Math.sin(player.animTime * 11) * 4.5 : Math.sin(elapsedTime * 1.8) * 0.9;
+
+  // Gravity pulls heavy hammer downward toward vertical/forward arc
+  const gravityTorque = Math.sin(hammer.angle + 0.15) * 9.5;
+
+  // Spring gently returns hammer toward rest angle when not actively swinging
+  let targetRest = hammer.restAngle;
+  if (player.state === "run") targetRest = -0.22;
+  else if (player.state === "jump") targetRest = -0.55;
+  else if (player.state === "fall") targetRest = 0.08;
+
+  const springTorque =
+    hammer.swingTimer <= 0 ? (targetRest - hammer.angle) * hammer.springStiffness : 0;
+
+  // Active swing torque curve (brief wind-up, heavy accelerate, follow-through)
+  let activeTorque = 0;
+  if (hammer.swingTimer > 0) {
+    hammer.swingTimer = Math.max(0, hammer.swingTimer - dt);
+    const progress = 1 - hammer.swingTimer / hammer.swingDuration;
+    if (progress > 0.18) {
+      activeTorque = hammer.swingTorque * Math.sin(progress * Math.PI);
+    }
+  }
+
+  // Angular dynamics: alpha = sum(torque) / I
+  const dampingTorque = -hammer.angularVelocity * hammer.damping;
+  const totalTorque =
+    activeTorque + springTorque + gravityTorque + inertiaTorque + airTiltTorque + runBobTorque + dampingTorque;
+
+  hammer.angularAcceleration = totalTorque / hammer.inertia;
+  hammer.angularVelocity += hammer.angularAcceleration * dt;
+  hammer.angle += hammer.angularVelocity * dt;
+
+  // Clamp angle with meaty impact rebound on the smash bottom
+  const minAngle = -1.65;
+  const maxAngle = 1.68;
+  if (hammer.angle < minAngle) {
+    hammer.angle = minAngle;
+    hammer.angularVelocity *= -0.25;
+  } else if (hammer.angle > maxAngle) {
+    hammer.angle = maxAngle;
+    if (hammer.angularVelocity > 3.5 && !hammer.hasHitGround) {
+      hammer.hasHitGround = true;
+      screenShake = 9;
+      const headX = player.x + player.facing * 86;
+      const headY = Math.min(GROUND_Y, player.y - 6);
+      spawnSparks(headX, headY, 14);
+      spawnDust(headX, headY, 8);
+    }
+    hammer.angularVelocity *= -0.32;
+  }
+
+  // Compute world-space hammer head position for motion trail
+  const scale = 0.78;
+  const shoulderX = player.x + player.facing * (32 * scale);
+  const shoulderY = player.y - 124 * scale;
+  const headRadius = 116 * scale;
+  const headWorldX = shoulderX + Math.sin(hammer.angle) * headRadius * player.facing;
+  const headWorldY = shoulderY - Math.cos(hammer.angle) * headRadius;
+
+  if (Math.abs(hammer.angularVelocity) > 2.2) {
+    hammer.trail.push({ x: headWorldX, y: headWorldY, alpha: 0.75 });
+    if (hammer.trail.length > 14) hammer.trail.shift();
+  }
+
+  for (let i = hammer.trail.length - 1; i >= 0; i--) {
+    hammer.trail[i].alpha -= dt * 3.8;
+    if (hammer.trail[i].alpha <= 0) hammer.trail.splice(i, 1);
+  }
+
+  for (let i = hammer.sparks.length - 1; i >= 0; i--) {
+    const s = hammer.sparks[i];
+    s.x += s.vx * dt;
+    s.y += s.vy * dt;
+    s.vy += 420 * dt;
+    s.life -= dt;
+    if (s.life <= 0) hammer.sparks.splice(i, 1);
+  }
 }
 
 // Update Loop
@@ -576,16 +716,20 @@ function drawWarrior(baseX, baseY, options = {}) {
       : Math.sin(elapsedTime * 4.2) * 10;
 
   let swingAngle = Math.sin(elapsedTime * 1.8) * 0.08;
-  if (isRunning) {
-    swingAngle = Math.sin(elapsedTime * 11) * 0.22 - 0.1;
-  } else if (isJumping) {
-    swingAngle = -0.32;
-  } else if (isFalling) {
-    swingAngle = 0.18;
-  }
-  if (isAttacking || slamTimer > 0) {
-    const p = isAttacking ? attackProgress : 1 - slamTimer / 0.55;
-    swingAngle = Math.sin(p * Math.PI) * 1.6 - 0.25;
+  if (options.hammerAngle !== undefined) {
+    swingAngle = options.hammerAngle;
+  } else {
+    if (isRunning) {
+      swingAngle = Math.sin(elapsedTime * 11) * 0.22 - 0.1;
+    } else if (isJumping) {
+      swingAngle = -0.32;
+    } else if (isFalling) {
+      swingAngle = 0.18;
+    }
+    if (isAttacking || slamTimer > 0) {
+      const p = isAttacking ? attackProgress : 1 - slamTimer / 0.55;
+      swingAngle = Math.sin(p * Math.PI) * 1.6 - 0.25;
+    }
   }
 
   ctx.save();
@@ -726,22 +870,22 @@ function drawWarrior(baseX, baseY, options = {}) {
   // Articulated Right Arm + Mighty War Hammer
   ctx.save();
   ctx.translate(32, -124);
-  ctx.rotate(-0.35 + swingAngle);
+  ctx.rotate(swingAngle);
 
   ctx.fillStyle = "#475569";
   ctx.fillRect(-6, 0, 14, 48);
   ctx.fillStyle = "#f5c156";
   ctx.fillRect(-8, 38, 18, 12);
 
-  // Hammer handle
+  // Hammer handle (oversized for heroic weight)
   ctx.fillStyle = "#6b4226";
-  ctx.fillRect(-5, -96, 10, 152);
+  ctx.fillRect(-6, -108, 12, 168);
   ctx.fillStyle = "#f5c156";
-  ctx.fillRect(-6, 48, 12, 10);
+  ctx.fillRect(-7, 52, 14, 10);
 
   // Hammer head
   ctx.save();
-  ctx.translate(0, -104);
+  ctx.translate(0, -116);
 
   const aura = ctx.createRadialGradient(0, 0, 10, 0, 0, isAttacking ? 74 : 56);
   aura.addColorStop(0, isAttacking ? "rgba(255, 232, 150, 0.72)" : "rgba(255, 224, 130, 0.38)");
@@ -782,6 +926,33 @@ function drawWarrior(baseX, baseY, options = {}) {
 
   ctx.restore();
   ctx.restore();
+}
+
+function drawHammerTrail() {
+  if (hammer.trail.length < 2) return;
+  ctx.save();
+  ctx.lineCap = "round";
+  for (let i = 1; i < hammer.trail.length; i++) {
+    const prev = hammer.trail[i - 1];
+    const curr = hammer.trail[i];
+    ctx.strokeStyle = `rgba(255, 214, 102, ${Math.max(0, curr.alpha * 0.55)})`;
+    ctx.lineWidth = 4 + (i / hammer.trail.length) * 18;
+    ctx.beginPath();
+    ctx.moveTo(prev.x, prev.y);
+    ctx.lineTo(curr.x, curr.y);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawSparks() {
+  for (const s of hammer.sparks) {
+    const alpha = Math.max(0, s.life / s.maxLife);
+    ctx.fillStyle = `rgba(255, 232, 130, ${alpha})`;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
+    ctx.fill();
+  }
 }
 
 function drawDust() {
@@ -833,14 +1004,17 @@ function draw() {
   if (gameState === "playing") {
     drawTorch(90, 385);
     drawDust();
+    drawHammerTrail();
     drawWarrior(player.x, player.y, {
       facing: player.facing,
       animState: player.state,
       squashX: player.squashX,
       squashY: player.squashY,
       attackProgress: player.attackTimer > 0 ? 1 - player.attackTimer / player.attackDuration : 0,
+      hammerAngle: hammer.angle,
       scale: 0.78,
     });
+    drawSparks();
     drawPlayingBanner();
   } else {
     drawWarrior(585, GROUND_Y, { facing: 1, animState: "idle", scale: 1 });
