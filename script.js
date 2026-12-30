@@ -28,7 +28,7 @@ const closeModalBtns = document.querySelectorAll(".close-modal-btn");
 const LEVEL_THEMES = {
   1: { name: "Ironwood Keep", sky: ["#131326", "#262040", "#3b2638", "#12101a"], moon: "#fff1c9", floor: ["#2f2a38", "#1d1a24", "#0d0c12"] },
   2: { name: "Forge of Destruction", sky: ["#1c0e13", "#3b171b", "#521e14", "#14090d"], moon: "#ffbf75", floor: ["#3a2323", "#241315", "#12090a"] },
-  3: { name: "Stormpeak Citadel", sky: ["#0c1626", "#1b2e47", "#27415f", "#0d111a"], moon: "#dbeafe", floor: ["#283444", "#18202c", "#0c1018"] },
+  3: { name: "Crystal Cavern", sky: ["#091326", "#13294b", "#1e3a5f", "#080f1d"], moon: "#a5f3fc", floor: ["#1e2f47", "#121e30", "#080e18"] },
   4: { name: "Sunken Sanctum", sky: ["#091a20", "#113640", "#164e54", "#091518"], moon: "#99f6e4", floor: ["#1d3338", "#122126", "#0a1216"] },
   5: { name: "Frostfang Ridge", sky: ["#122138", "#27476e", "#3d6b99", "#132030"], moon: "#f0f9ff", floor: ["#4b6584", "#2f4159", "#182230"] },
   6: { name: "Blightmoor Marsh", sky: ["#101c13", "#1f3622", "#314d28", "#0d140f"], moon: "#d9f99d", floor: ["#263324", "#172016", "#0d120c"] },
@@ -192,7 +192,35 @@ function spawnLevelEntities(levelId) {
     return;
   }
 
-  // Other realms (Levels 2–10)
+  if (levelId === 3) {
+    // Level 3: Crystal Cavern — glowing crystals, dangerous pit, energy switch, underground foes & guardian
+    lavaZones = [
+      { x: 270, width: 145, kind: "pit" },
+    ];
+
+    platforms = [
+      { x: 255, y: 388, width: 120, height: 16, vx: 0, minX: 255, maxX: 255, deltaX: 0 },
+      { x: 465, y: 332, width: 130, height: 16, vx: 0, minX: 465, maxX: 465, deltaX: 0 },
+    ];
+
+    switches = [
+      { id: nextEntityId++, x: 530, y: 332, width: 32, height: 28, active: false },
+    ];
+
+    obstacles = [
+      { id: nextEntityId++, x: 185, y: GROUND_Y, width: 38, height: 72, hp: 55, maxHp: 55, type: "crystal", hitFlash: 0, alive: true },
+      { id: nextEntityId++, x: 315, y: 388, width: 34, height: 56, hp: 40, maxHp: 40, type: "crystal", hitFlash: 0, alive: true },
+      { id: nextEntityId++, x: 565, y: GROUND_Y, width: 38, height: 72, hp: 55, maxHp: 55, type: "crystal", hitFlash: 0, alive: true },
+    ];
+
+    enemies = [
+      { id: nextEntityId++, x: 475, y: GROUND_Y, vx: 0, vy: 0, width: 42, height: 60, hp: 65, maxHp: 65, speed: 58, dir: -1, hitFlash: 0, alive: true },
+      { id: nextEntityId++, x: 645, y: GROUND_Y, vx: 0, vy: 0, width: 58, height: 92, hp: 145, maxHp: 145, speed: 44, dir: -1, hitFlash: 0, alive: true, variant: "guardian" },
+    ];
+    return;
+  }
+
+  // Other realms (Levels 4–10)
   platforms = [
     { x: 150, y: 378, width: 130, height: 18 },
     { x: 510, y: 365, width: 130, height: 18 },
@@ -241,7 +269,7 @@ function spawnLevelEntities(levelId) {
 }
 
 function resetPlayer() {
-  player.x = selectedLevel.id <= 2 ? 90 : GAME_WIDTH / 2;
+  player.x = selectedLevel.id <= 3 ? 90 : GAME_WIDTH / 2;
   player.y = GROUND_Y;
   player.vx = 0;
   player.vy = 0;
@@ -759,7 +787,11 @@ function checkHammerCollisions() {
       if (obs.hp <= 0) {
         obs.alive = false;
         objectives.smashedTarget = true;
-        score += 40 * selectedLevel.id;
+        score += (obs.type === "crystal" ? 65 : 40) * selectedLevel.id;
+        if (obs.type === "crystal") {
+          hammer.energy = Math.min(hammer.maxEnergy, hammer.energy + 25);
+          spawnDamageNumber(obs.x, obs.y - 45, "+25 ENERGY", false, false);
+        }
         spawnDust(obs.x, obs.y - 12, 12);
       }
     }
@@ -1410,6 +1442,23 @@ function drawEmbers() {
 function drawLavaZones() {
   for (const lava of lavaZones) {
     ctx.save();
+    if (lava.kind === "pit") {
+      const grad = ctx.createLinearGradient(0, GROUND_Y, 0, GAME_HEIGHT);
+      grad.addColorStop(0, "#090e1c");
+      grad.addColorStop(0.55, "#04070f");
+      grad.addColorStop(1, "#000000");
+      ctx.fillStyle = grad;
+      ctx.fillRect(lava.x, GROUND_Y - 2, lava.width, GAME_HEIGHT - GROUND_Y + 2);
+      ctx.strokeStyle = "rgba(34, 211, 238, 0.55)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(lava.x, GROUND_Y);
+      ctx.lineTo(lava.x + lava.width, GROUND_Y);
+      ctx.stroke();
+      ctx.restore();
+      continue;
+    }
+
     const grad = ctx.createLinearGradient(0, GROUND_Y, 0, GROUND_Y + 42);
     grad.addColorStop(0, "#fde047");
     grad.addColorStop(0.28, "#f97316");
@@ -1564,6 +1613,32 @@ function drawObjectivesCard() {
       ctx.fillText(`${item.done ? "✓" : "○"} ${item.text}`, 28, y);
     });
     ctx.restore();
+  } else if (selectedLevel.id === 3) {
+    const switchDone = switches.every((s) => s.active);
+    const items = [
+      { done: switchDone, text: "Activate Energy Switch" },
+      { done: objectives.defeatedAll, text: "Defeat Crystal Guardian" },
+      { done: levelCleared, text: "Enter the Exit Gate" },
+    ];
+
+    ctx.save();
+    ctx.fillStyle = "rgba(8, 16, 30, 0.84)";
+    ctx.strokeStyle = "rgba(34, 211, 238, 0.65)";
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(16, 78, 228, 78);
+    ctx.strokeRect(16, 78, 228, 78);
+
+    ctx.font = "700 11px Georgia, serif";
+    ctx.fillStyle = "#a5f3fc";
+    ctx.fillText("CAVERN OBJECTIVES", 28, 96);
+
+    ctx.font = "600 11px 'Segoe UI', sans-serif";
+    items.forEach((item, idx) => {
+      const y = 115 + idx * 16;
+      ctx.fillStyle = item.done ? "#86efac" : "#f1f5f9";
+      ctx.fillText(`${item.done ? "✓" : "○"} ${item.text}`, 28, y);
+    });
+    ctx.restore();
   }
 }
 
@@ -1593,7 +1668,23 @@ function drawObstacles() {
     const x = obs.x - obs.width / 2;
     const y = obs.y - obs.height;
     ctx.save();
-    if (obs.type === "metal") {
+    if (obs.type === "crystal") {
+      ctx.fillStyle = obs.hitFlash > 0 ? "#ffffff" : "rgba(34, 211, 238, 0.85)";
+      ctx.shadowColor = "#22d3ee";
+      ctx.shadowBlur = 14;
+      ctx.beginPath();
+      ctx.moveTo(obs.x, y);
+      ctx.lineTo(x + obs.width, y + obs.height * 0.35);
+      ctx.lineTo(x + obs.width - 4, obs.y);
+      ctx.lineTo(x + 4, obs.y);
+      ctx.lineTo(x, y + obs.height * 0.35);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "#ecfeff";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+    } else if (obs.type === "metal") {
       ctx.fillStyle = obs.hitFlash > 0 ? "#fef08a" : "#334155";
       ctx.fillRect(x, y, obs.width, obs.height);
       ctx.strokeStyle = "#cbd5e1";
@@ -1650,22 +1741,23 @@ function drawEnemies() {
     ctx.fill();
 
     // Body
-    ctx.fillStyle = enemy.hitFlash > 0 ? "#fff7ed" : "#581c87";
+    const isGuardian = enemy.variant === "guardian";
+    ctx.fillStyle = enemy.hitFlash > 0 ? "#fff7ed" : isGuardian ? "#0e7490" : "#581c87";
     ctx.fillRect(x, y + 14, enemy.width, enemy.height - 14);
-    ctx.strokeStyle = "#c084fc";
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = isGuardian ? "#67e8f9" : "#c084fc";
+    ctx.lineWidth = isGuardian ? 3 : 2;
     ctx.strokeRect(x, y + 14, enemy.width, enemy.height - 14);
 
     // Head
-    ctx.fillStyle = enemy.hitFlash > 0 ? "#ffffff" : "#3b0764";
+    ctx.fillStyle = enemy.hitFlash > 0 ? "#ffffff" : isGuardian ? "#155e75" : "#3b0764";
     ctx.beginPath();
-    ctx.arc(enemy.x, y + 12, 16, 0, Math.PI * 2);
+    ctx.arc(enemy.x, y + 12, isGuardian ? 20 : 16, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = "#a855f7";
+    ctx.strokeStyle = isGuardian ? "#22d3ee" : "#a855f7";
     ctx.stroke();
 
     // Glowing eyes
-    ctx.fillStyle = "#ef4444";
+    ctx.fillStyle = isGuardian ? "#67e8f9" : "#ef4444";
     const eyeOffset = enemy.dir * 5;
     ctx.fillRect(enemy.x + eyeOffset - 4, y + 8, 4, 4);
     ctx.fillRect(enemy.x + eyeOffset + 2, y + 8, 4, 4);
