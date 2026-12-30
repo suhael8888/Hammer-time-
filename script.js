@@ -46,6 +46,14 @@ let lastTime = 0;
 let elapsedTime = 0;
 let slamTimer = 0;
 let screenShake = 0;
+let fadeAlpha = 0;
+let musicTimer = 0;
+const stars = Array.from({ length: 42 }, () => ({
+  x: Math.random() * GAME_WIDTH,
+  y: Math.random() * 240,
+  size: 1 + Math.random() * 1.8,
+  phase: Math.random() * Math.PI * 2,
+}));
 
 // Input State
 const keys = {
@@ -485,6 +493,7 @@ function spawnLevelEntities(levelId) {
 }
 
 function resetPlayer() {
+  fadeAlpha = 0.85;
   player.x = 90;
   player.y = GROUND_Y;
   player.vx = 0;
@@ -1387,6 +1396,18 @@ function update(deltaTime) {
   if (screenShake > 0) {
     screenShake = Math.max(0, screenShake - deltaTime * 22);
   }
+  if (fadeAlpha > 0) {
+    fadeAlpha = Math.max(0, fadeAlpha - deltaTime * 2.2);
+  }
+  if (soundEnabled && gameState === "playing") {
+    musicTimer -= deltaTime;
+    if (musicTimer <= 0) {
+      musicTimer = 0.65;
+      const notes = [110, 130.81, 146.83, 164.81, 146.83, 130.81];
+      const n = notes[Math.floor(elapsedTime / 0.65) % notes.length];
+      playTone(n, 0.45, "sine", 0.025);
+    }
+  }
 
   if (gameState === "playing") {
     updatePlayer(deltaTime);
@@ -1423,6 +1444,13 @@ function drawSkyAndMountains() {
   sky.addColorStop(1, theme.sky[3]);
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+  // Twinkling stars in upper sky
+  for (const s of stars) {
+    const a = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(elapsedTime * 2.2 + s.phase));
+    ctx.fillStyle = `rgba(255, 250, 235, ${a})`;
+    ctx.fillRect(s.x, s.y, s.size, s.size);
+  }
 
   // Glowing fantasy moon
   const moonX = 560;
@@ -2409,6 +2437,10 @@ function draw() {
   }
 
   drawEmbers();
+  if (fadeAlpha > 0) {
+    ctx.fillStyle = `rgba(5, 6, 12, ${fadeAlpha})`;
+    ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+  }
   ctx.restore();
 }
 
