@@ -34,7 +34,7 @@ const LEVEL_THEMES = {
   6: { name: "Frozen Kingdom", sky: ["#0c1e33", "#1e3a5f", "#3b6e9c", "#0f2336"], moon: "#e0f2fe", floor: ["#7dd3fc", "#38bdf8", "#0c4a6e"] },
   7: { name: "Shadow Arena", sky: ["#090612", "#170e2b", "#2a1440", "#06040a"], moon: "#c4b5fd", floor: ["#1f182e", "#120d1c", "#08060c"] },
   8: { name: "Mechanical Dungeon", sky: ["#141312", "#262320", "#3a3228", "#0f0e0d"], moon: "#fcd34d", floor: ["#3b3630", "#24201c", "#12100e"] },
-  9: { name: "Astral Spire", sky: ["#0e0c29", "#1e1a54", "#3b2878", "#0b0a1c"], moon: "#e9d5ff", floor: ["#2a2547", "#19152e", "#0c0a1a"] },
+  9: { name: "Dragon's Stronghold", sky: ["#1f0709", "#4a1014", "#731e18", "#140507"], moon: "#fca5a5", floor: ["#3b171b", "#240d10", "#120608"] },
   10: { name: "Throne of Titans", sky: ["#1a0e0a", "#472214", "#6e3a16", "#120a07"], moon: "#fef08a", floor: ["#3b2c20", "#241b13", "#120d09"] },
 };
 
@@ -346,7 +346,37 @@ function spawnLevelEntities(levelId) {
     return;
   }
 
-  // Other realms (Levels 9–10)
+  if (levelId === 9) {
+    // Level 9: Dragon's Stronghold — lava traps, collapsing bridges, 3 switches & powerful armored/fire guards
+    lavaZones = [
+      { x: 185, width: 140 },
+      { x: 430, width: 140 },
+    ];
+
+    platforms = [
+      { x: 195, y: 386, width: 120, height: 16, vx: 0, deltaX: 0, collapsible: true, triggered: false, collapseTimer: 0, respawnTimer: 0, fallen: false },
+      { x: 350, y: 326, width: 110, height: 16, vx: 0, deltaX: 0, collapsible: true, triggered: false, collapseTimer: 0, respawnTimer: 0, fallen: false },
+      { x: 445, y: 386, width: 120, height: 16, vx: 0, deltaX: 0, collapsible: true, triggered: false, collapseTimer: 0, respawnTimer: 0, fallen: false },
+    ];
+
+    switches = [
+      { id: nextEntityId++, x: 255, y: 386, width: 32, height: 28, active: false },
+      { id: nextEntityId++, x: 405, y: 326, width: 32, height: 28, active: false },
+      { id: nextEntityId++, x: 505, y: 386, width: 32, height: 28, active: false },
+    ];
+
+    obstacles = [
+      { id: nextEntityId++, x: 375, y: GROUND_Y, width: 42, height: 84, hp: 95, maxHp: 95, type: "wall", hitFlash: 0, alive: true },
+    ];
+
+    enemies = [
+      { id: nextEntityId++, x: 385, y: GROUND_Y, vx: 0, vy: 0, width: 48, height: 74, hp: 140, maxHp: 140, speed: 62, dir: -1, hitFlash: 0, alive: true, variant: "armored" },
+      { id: nextEntityId++, x: 640, y: GROUND_Y, vx: 0, vy: 0, width: 52, height: 78, hp: 160, maxHp: 160, speed: 66, dir: -1, hitFlash: 0, alive: true, variant: "fire" },
+    ];
+    return;
+  }
+
+  // Other realms (Level 10)
   platforms = [
     { x: 150, y: 378, width: 130, height: 18 },
     { x: 510, y: 365, width: 130, height: 18 },
@@ -395,7 +425,7 @@ function spawnLevelEntities(levelId) {
 }
 
 function resetPlayer() {
-  player.x = selectedLevel.id <= 8 ? 90 : GAME_WIDTH / 2;
+  player.x = selectedLevel.id <= 9 ? 90 : GAME_WIDTH / 2;
   player.y = GROUND_Y;
   player.vx = 0;
   player.vy = 0;
