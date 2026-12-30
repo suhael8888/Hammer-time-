@@ -75,6 +75,9 @@ const player = {
   squashX: 1,
   squashY: 1,
   coyoteTimer: 0,
+  hp: 100,
+  maxHp: 100,
+  invulnTimer: 0,
 };
 
 // Giant Hammer Physics (angular velocity, acceleration, inertia, momentum)
@@ -471,6 +474,8 @@ function resetPlayer() {
   player.squashX = 1;
   player.squashY = 1;
   player.coyoteTimer = 0;
+  player.hp = player.maxHp;
+  player.invulnTimer = 0;
 
   hammer.angle = hammer.restAngle;
   hammer.angularVelocity = 0;
@@ -959,10 +964,12 @@ function checkHammerCollisions() {
       screenShake = Math.max(screenShake, isHeavy ? 11 : 6);
       playTone(isHeavy ? 120 : 200, 0.12, "square", 0.1);
 
-      if (enemy.hp <= 0) {
-        enemy.alive = false;
+      if (enemy.hp <= 0 && !enemy.dying) {
+        enemy.dying = true;
+        enemy.dyingTimer = 0.42;
         score += 100 * selectedLevel.id;
         spawnDust(enemy.x, enemy.y - 10, 14);
+        spawnSparks(enemy.x, enemy.y - enemy.height * 0.5, 16);
       }
     }
   }
@@ -1030,6 +1037,8 @@ function checkHammerCollisions() {
 }
 
 function updateCombatEntities(dt) {
+  if (player.invulnTimer > 0) player.invulnTimer = Math.max(0, player.invulnTimer - dt);
+
   // Update moving & collapsing platforms
   for (const plat of platforms) {
     if (plat.collapsible) {
@@ -1066,6 +1075,12 @@ function updateCombatEntities(dt) {
 
   for (const enemy of enemies) {
     if (!enemy.alive) continue;
+    if (enemy.dying) {
+      enemy.dyingTimer -= dt;
+      enemy.vy -= 40 * dt;
+      if (enemy.dyingTimer <= 0) enemy.alive = false;
+      continue;
+    }
     if (enemy.hitFlash > 0) enemy.hitFlash = Math.max(0, enemy.hitFlash - dt);
 
     // Knockback friction & gravity
@@ -1110,6 +1125,21 @@ function updateCombatEntities(dt) {
       }
     } else {
       enemy.x = Math.max(40, Math.min(GAME_WIDTH - 40, enemy.x));
+    }
+
+    // Enemy contact / attack collision with player (scaled by level)
+    if (player.invulnTimer <= 0 && Math.abs(enemy.x - player.x) < (enemy.width * 0.5 + 18) && Math.abs(enemy.y - player.y) < 52) {
+      const dmg = Math.round(6 + selectedLevel.id * 1.4 + (enemy.variant === "boss" ? 8 : 0));
+      player.hp = Math.max(0, player.hp - dmg);
+      player.invulnTimer = 0.85;
+      player.vx = (player.x < enemy.x ? -1 : 1) * 240;
+      player.vy = -180;
+      screenShake = 7;
+      spawnDamageNumber(player.x, player.y - 110, `-${dmg}`, false, true);
+      playTone(130, 0.14, "sawtooth", 0.09);
+      if (player.hp <= 0) {
+        resetPlayer();
+      }
     }
   }
 
@@ -2107,6 +2137,13 @@ function drawEnemies() {
     const x = enemy.x - enemy.width / 2;
     const y = enemy.y - enemy.height;
     ctx.save();
+    if (enemy.dying) {
+      const t = Math.max(0, enemy.dyingTimer / 0.42);
+      ctx.globalAlpha = t;
+      ctx.translate(enemy.x, enemy.y);
+      ctx.scale(1 + (1 - t) * 0.4, t);
+      ctx.translate(-enemy.x, -enemy.y);
+    }
 
     // Shadow
     ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
@@ -2212,6 +2249,19 @@ function drawCombatHud() {
     ctx.lineWidth = 2;
     ctx.strokeRect(bx, by, bw, 14);
   }
+
+  // Player HP bar (top-right under menu button)
+  const hpW = 150;
+  const hpX = GAME_WIDTH - hpW - 18;
+  const hpY = 66;
+  ctx.textAlign = "right";
+  ctx.font = "700 11px 'Segoe UI', sans-serif";
+  ctx.fillStyle = "#fecaca";
+  ctx.fillText(`HP  ${player.hp}/${player.maxHp}`, GAME_WIDTH - 18, hpY - 4);
+  ctx.fillStyle = "rgba(0,0,0,0.65)";
+  ctx.fillRect(hpX, hpY, hpW, 10);
+  ctx.fillStyle = player.hp > 35 ? "#22c55e" : "#ef4444";
+  ctx.fillRect(hpX, hpY, hpW * (player.hp / player.maxHp), 10);
 
   // Hammer Energy bar (bottom center)
   const eW = 160;
