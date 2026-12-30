@@ -102,23 +102,73 @@ const hammer = {
   hitIds: new Set(),
 };
 
-// Combat entities (enemies, obstacles, floating damage numbers)
+// Combat entities (enemies, obstacles, platforms, exit gate, floating damage numbers)
 let enemies = [];
 let obstacles = [];
+let platforms = [];
 let damageNumbers = [];
 let nextEntityId = 1;
 let score = 0;
+let levelCleared = false;
+let exitGate = { x: 740, y: GROUND_Y, width: 58, height: 98, open: false };
+
+const objectives = {
+  movedLeft: false,
+  movedRight: false,
+  jumped: false,
+  smashedTarget: false,
+  defeatedAll: false,
+};
+
+function resetObjectives() {
+  objectives.movedLeft = false;
+  objectives.movedRight = false;
+  objectives.jumped = false;
+  objectives.smashedTarget = false;
+  objectives.defeatedAll = false;
+  levelCleared = false;
+}
 
 function spawnLevelEntities(levelId) {
   enemies = [];
   obstacles = [];
+  platforms = [];
   damageNumbers = [];
+  resetObjectives();
+
+  exitGate = { x: 742, y: GROUND_Y, width: 58, height: 98, open: false };
+
+  if (levelId === 1) {
+    // Level 1: Hammer Training Ground — curated arena with platforms, crates, stone barriers & basic foes
+    platforms = [
+      { x: 185, y: 382, width: 140, height: 18 },
+      { x: 425, y: 342, width: 150, height: 18 },
+    ];
+
+    obstacles = [
+      { id: nextEntityId++, x: 255, y: 382, width: 42, height: 42, hp: 30, maxHp: 30, type: "crate", hitFlash: 0, alive: true },
+      { id: nextEntityId++, x: 355, y: GROUND_Y, width: 44, height: 44, hp: 30, maxHp: 30, type: "crate", hitFlash: 0, alive: true },
+      { id: nextEntityId++, x: 545, y: GROUND_Y, width: 46, height: 66, hp: 55, maxHp: 55, type: "pillar", hitFlash: 0, alive: true },
+    ];
+
+    enemies = [
+      { id: nextEntityId++, x: 490, y: GROUND_Y, vx: 0, vy: 0, width: 44, height: 64, hp: 50, maxHp: 50, speed: 42, dir: -1, hitFlash: 0, alive: true },
+      { id: nextEntityId++, x: 640, y: GROUND_Y, vx: 0, vy: 0, width: 44, height: 64, hp: 50, maxHp: 50, speed: 48, dir: -1, hitFlash: 0, alive: true },
+    ];
+    return;
+  }
+
+  // Other realms (Levels 2–10)
+  platforms = [
+    { x: 150, y: 378, width: 130, height: 18 },
+    { x: 510, y: 365, width: 130, height: 18 },
+  ];
+
   const enemyCount = Math.min(2 + Math.floor(levelId * 0.7), 7);
   const baseHp = 45 + levelId * 18;
 
   for (let i = 0; i < enemyCount; i++) {
     const x = 140 + ((i + 0.5) / enemyCount) * (GAME_WIDTH - 220);
-    // Keep initial spawn away from player center
     const adjustedX = Math.abs(x - GAME_WIDTH / 2) < 95 ? x + (x < GAME_WIDTH / 2 ? -110 : 110) : x;
     enemies.push({
       id: nextEntityId++,
@@ -157,7 +207,7 @@ function spawnLevelEntities(levelId) {
 }
 
 function resetPlayer() {
-  player.x = GAME_WIDTH / 2;
+  player.x = selectedLevel.id === 1 ? 95 : GAME_WIDTH / 2;
   player.y = GROUND_Y;
   player.vx = 0;
   player.vy = 0;
@@ -344,7 +394,8 @@ function triggerJump() {
     player.coyoteTimer = 0;
     player.squashX = 0.84;
     player.squashY = 1.18;
-    spawnDust(player.x, GROUND_Y, 7);
+    objectives.jumped = true;
+    spawnDust(player.x, player.y, 7);
     playJumpSound();
   }
 }
@@ -363,6 +414,10 @@ window.addEventListener("keydown", (e) => {
     triggerJump();
   }
   if ((code === "KeyJ" || code === "Enter") && !e.repeat) {
+    if (levelCleared && code === "Enter") {
+      advanceToNextLevel();
+      return;
+    }
     triggerAttack("normal");
   }
   if ((code === "KeyK" || code === "ShiftLeft" || code === "ShiftRight") && !e.repeat) {
@@ -483,8 +538,12 @@ function updatePlayer(dt) {
   player.vy += player.gravity * dt;
 
   // Integrate position
+  const prevY = player.y;
   player.x += player.vx * dt;
   player.y += player.vy * dt;
+
+  if (moveDir < 0) objectives.movedLeft = true;
+  if (moveDir > 0) objectives.movedRight = true;
 
   // Horizontal arena bounds
   if (player.x < player.halfWidth) {
@@ -495,18 +554,41 @@ function updatePlayer(dt) {
     player.vx = 0;
   }
 
-  // Ground collision
-  if (player.y >= GROUND_Y) {
-    if (!player.onGround && player.vy > 180) {
-      player.squashX = 1.18;
-      player.squashY = 0.84;
-      spawnDust(player.x, GROUND_Y, 8);
+  // One-way platform collision
+  let landed = false;
+  if (player.vy >= 0) {
+    for (const plat of platforms) {
+      const withinX = player.x + player.halfWidth * 0.6 > plat.x && player.x - player.halfWidth * 0.6 < plat.x + plat.width;
+      const crossedTop = prevY <= plat.y + 8 && player.y >= plat.y;
+      if (withinX && crossedTop) {
+        if (!player.onGround && player.vy > 180) {
+          player.squashX = 1.16;
+          player.squashY = 0.86;
+          spawnDust(player.x, plat.y, 6);
+        }
+        player.y = plat.y;
+        player.vy = 0;
+        player.onGround = true;
+        landed = true;
+        break;
+      }
     }
-    player.y = GROUND_Y;
-    player.vy = 0;
-    player.onGround = true;
-  } else {
-    player.onGround = false;
+  }
+
+  // Ground collision
+  if (!landed) {
+    if (player.y >= GROUND_Y) {
+      if (!player.onGround && player.vy > 180) {
+        player.squashX = 1.18;
+        player.squashY = 0.84;
+        spawnDust(player.x, GROUND_Y, 8);
+      }
+      player.y = GROUND_Y;
+      player.vy = 0;
+      player.onGround = true;
+    } else {
+      player.onGround = false;
+    }
   }
 
   // Occasional run dust
@@ -621,6 +703,7 @@ function checkHammerCollisions() {
 
       if (obs.hp <= 0) {
         obs.alive = false;
+        objectives.smashedTarget = true;
         score += 40 * selectedLevel.id;
         spawnDust(obs.x, obs.y - 12, 12);
       }
@@ -670,6 +753,28 @@ function updateCombatEntities(dt) {
     d.life -= dt;
     if (d.life <= 0) damageNumbers.splice(i, 1);
   }
+
+  // Update objective & Exit Gate state
+  const aliveCount = enemies.filter((e) => e.alive).length;
+  objectives.defeatedAll = aliveCount === 0;
+  exitGate.open = objectives.defeatedAll && (selectedLevel.id !== 1 || objectives.smashedTarget);
+
+  if (exitGate.open && !levelCleared) {
+    const nearGate = Math.abs(player.x - exitGate.x) < 42 && Math.abs(player.y - exitGate.y) < 48;
+    if (nearGate) {
+      levelCleared = true;
+      playTone(720, 0.28, "triangle", 0.12);
+    }
+  }
+}
+
+function advanceToNextLevel() {
+  const nextId = selectedLevel.id < 10 ? selectedLevel.id + 1 : 1;
+  selectedLevel = { id: nextId, name: LEVEL_THEMES[nextId].name };
+  selectedLevelLabel.textContent = `${selectedLevel.id}. ${selectedLevel.name}`;
+  hudLevelName.textContent = `Level ${selectedLevel.id}: ${selectedLevel.name}`;
+  levelCards.forEach((c) => c.classList.toggle("active", Number(c.dataset.level) === nextId));
+  resetPlayer();
 }
 
 function updateHammer(dt) {
@@ -1210,6 +1315,115 @@ function drawEmbers() {
   }
 }
 
+function drawPlatforms() {
+  for (const plat of platforms) {
+    ctx.save();
+    ctx.fillStyle = "#4b382a";
+    ctx.fillRect(plat.x, plat.y, plat.width, plat.height);
+    ctx.strokeStyle = "#d9a952";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(plat.x, plat.y, plat.width, plat.height);
+    // Support brackets
+    ctx.fillStyle = "#2b211a";
+    ctx.fillRect(plat.x + 12, plat.y + plat.height, 10, 14);
+    ctx.fillRect(plat.x + plat.width - 22, plat.y + plat.height, 10, 14);
+    ctx.restore();
+  }
+}
+
+function drawExitGate() {
+  const gx = exitGate.x - exitGate.width / 2;
+  const gy = exitGate.y - exitGate.height;
+  ctx.save();
+
+  // Outer stone arch
+  ctx.fillStyle = "#2f2a38";
+  ctx.fillRect(gx - 8, gy - 8, exitGate.width + 16, exitGate.height + 8);
+  ctx.strokeStyle = exitGate.open ? "#fbbf24" : "#64748b";
+  ctx.lineWidth = 3;
+  ctx.strokeRect(gx - 8, gy - 8, exitGate.width + 16, exitGate.height + 8);
+
+  if (exitGate.open) {
+    // Glowing golden portal
+    const pulse = 0.65 + 0.35 * Math.sin(elapsedTime * 5);
+    const portal = ctx.createRadialGradient(exitGate.x, gy + exitGate.height / 2, 6, exitGate.x, gy + exitGate.height / 2, 46);
+    portal.addColorStop(0, `rgba(255, 240, 175, ${pulse})`);
+    portal.addColorStop(0.6, "rgba(245, 193, 86, 0.45)");
+    portal.addColorStop(1, "rgba(245, 193, 86, 0.05)");
+    ctx.fillStyle = portal;
+    ctx.fillRect(gx, gy, exitGate.width, exitGate.height);
+
+    ctx.textAlign = "center";
+    ctx.font = "700 11px 'Segoe UI', sans-serif";
+    ctx.fillStyle = "#ffe299";
+    ctx.fillText("EXIT OPEN", exitGate.x, gy - 16);
+  } else {
+    // Locked iron bars
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(gx, gy, exitGate.width, exitGate.height);
+    ctx.fillStyle = "#475569";
+    for (let i = 10; i < exitGate.width; i += 12) {
+      ctx.fillRect(gx + i, gy, 4, exitGate.height);
+    }
+    ctx.textAlign = "center";
+    ctx.font = "700 10px 'Segoe UI', sans-serif";
+    ctx.fillStyle = "#94a3b8";
+    ctx.fillText("LOCKED", exitGate.x, gy - 16);
+  }
+
+  ctx.restore();
+}
+
+function drawObjectivesCard() {
+  if (selectedLevel.id !== 1) return;
+  const items = [
+    { done: objectives.movedLeft && objectives.movedRight, text: "Move Left & Right [A / D]" },
+    { done: objectives.jumped, text: "Jump [W / Space]" },
+    { done: objectives.smashedTarget, text: "Smash a Crate/Barrier [J / K]" },
+    { done: objectives.defeatedAll, text: "Defeat Training Foes" },
+    { done: levelCleared, text: "Enter the Exit Gate" },
+  ];
+
+  ctx.save();
+  ctx.fillStyle = "rgba(12, 14, 22, 0.78)";
+  ctx.strokeStyle = "rgba(245, 193, 86, 0.5)";
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(16, 78, 228, 108);
+  ctx.strokeRect(16, 78, 228, 108);
+
+  ctx.font = "700 11px Georgia, serif";
+  ctx.fillStyle = "#ffe299";
+  ctx.fillText("TRAINING OBJECTIVES", 28, 96);
+
+  ctx.font = "600 11px 'Segoe UI', sans-serif";
+  items.forEach((item, idx) => {
+    const y = 115 + idx * 15;
+    ctx.fillStyle = item.done ? "#86efac" : "#e2e8f0";
+    ctx.fillText(`${item.done ? "✓" : "○"} ${item.text}`, 28, y);
+  });
+  ctx.restore();
+}
+
+function drawLevelClearedOverlay() {
+  if (!levelCleared) return;
+  ctx.save();
+  ctx.fillStyle = "rgba(10, 10, 18, 0.72)";
+  ctx.fillRect(GAME_WIDTH / 2 - 200, GAME_HEIGHT / 2 - 70, 400, 140);
+  ctx.strokeStyle = "#fbbf24";
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(GAME_WIDTH / 2 - 200, GAME_HEIGHT / 2 - 70, 400, 140);
+
+  ctx.textAlign = "center";
+  ctx.font = "700 30px Georgia, serif";
+  ctx.fillStyle = "#ffe299";
+  ctx.fillText("REALM CLEARED!", GAME_WIDTH / 2, GAME_HEIGHT / 2 - 14);
+
+  ctx.font = "600 14px 'Segoe UI', sans-serif";
+  ctx.fillStyle = "#e2e8f0";
+  ctx.fillText(`Score: ${score}  •  Press ENTER for Next Realm`, GAME_WIDTH / 2, GAME_HEIGHT / 2 + 26);
+  ctx.restore();
+}
+
 function drawObstacles() {
   for (const obs of obstacles) {
     if (!obs.alive) continue;
@@ -1373,6 +1587,8 @@ function draw() {
 
   if (gameState === "playing") {
     drawTorch(90, 385);
+    drawPlatforms();
+    drawExitGate();
     drawObstacles();
     drawEnemies();
     drawDust();
@@ -1389,7 +1605,9 @@ function draw() {
     drawSparks();
     drawDamageNumbers();
     drawPlayingBanner();
+    drawObjectivesCard();
     drawCombatHud();
+    drawLevelClearedOverlay();
   } else {
     drawWarrior(585, GROUND_Y, { facing: 1, animState: "idle", scale: 1 });
   }
