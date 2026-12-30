@@ -31,7 +31,7 @@ const LEVEL_THEMES = {
   3: { name: "Crystal Cavern", sky: ["#091326", "#13294b", "#1e3a5f", "#080f1d"], moon: "#a5f3fc", floor: ["#1e2f47", "#121e30", "#080e18"] },
   4: { name: "Collapsing Fortress", sky: ["#14151c", "#262833", "#383440", "#0e0f14"], moon: "#cbd5e1", floor: ["#33303b", "#1f1d26", "#0f0e14"] },
   5: { name: "Volcanic Battlefield", sky: ["#240b0b", "#4f1612", "#7a2414", "#1a0908"], moon: "#fed7aa", floor: ["#3d1c16", "#26100d", "#120706"] },
-  6: { name: "Blightmoor Marsh", sky: ["#101c13", "#1f3622", "#314d28", "#0d140f"], moon: "#d9f99d", floor: ["#263324", "#172016", "#0d120c"] },
+  6: { name: "Frozen Kingdom", sky: ["#0c1e33", "#1e3a5f", "#3b6e9c", "#0f2336"], moon: "#e0f2fe", floor: ["#7dd3fc", "#38bdf8", "#0c4a6e"] },
   7: { name: "Sunspire Dunes", sky: ["#2b1912", "#6e381c", "#a65d28", "#26150e"], moon: "#fde68a", floor: ["#5e3f28", "#3d2819", "#1f130b"] },
   8: { name: "Obsidian Gate", sky: ["#140c18", "#28132e", "#3d1828", "#0d0810"], moon: "#fda4af", floor: ["#261d29", "#17111a", "#0b080d"] },
   9: { name: "Astral Spire", sky: ["#0e0c29", "#1e1a54", "#3b2878", "#0b0a1c"], moon: "#e9d5ff", floor: ["#2a2547", "#19152e", "#0c0a1a"] },
@@ -272,7 +272,30 @@ function spawnLevelEntities(levelId) {
     return;
   }
 
-  // Other realms (Levels 6–10)
+  if (levelId === 6) {
+    // Level 6: Frozen Kingdom — slippery ice physics, frozen enemies, ice barriers, frozen switch & falling ice blocks
+    platforms = [
+      { x: 185, y: 388, width: 145, height: 16, vx: 0, deltaX: 0 },
+      { x: 440, y: 342, width: 150, height: 16, vx: 0, deltaX: 0 },
+    ];
+
+    switches = [
+      { id: nextEntityId++, x: 515, y: 342, width: 32, height: 28, active: false },
+    ];
+
+    obstacles = [
+      { id: nextEntityId++, x: 255, y: 388, width: 38, height: 58, hp: 50, maxHp: 50, type: "crystal", hitFlash: 0, alive: true },
+      { id: nextEntityId++, x: 375, y: GROUND_Y, width: 42, height: 70, hp: 60, maxHp: 60, type: "crystal", hitFlash: 0, alive: true },
+    ];
+
+    enemies = [
+      { id: nextEntityId++, x: 490, y: GROUND_Y, vx: 0, vy: 0, width: 44, height: 66, hp: 95, maxHp: 95, speed: 56, dir: -1, hitFlash: 0, alive: true, variant: "ice" },
+      { id: nextEntityId++, x: 645, y: GROUND_Y, vx: 0, vy: 0, width: 46, height: 70, hp: 110, maxHp: 110, speed: 60, dir: -1, hitFlash: 0, alive: true, variant: "ice" },
+    ];
+    return;
+  }
+
+  // Other realms (Levels 7–10)
   platforms = [
     { x: 150, y: 378, width: 130, height: 18 },
     { x: 510, y: 365, width: 130, height: 18 },
@@ -321,7 +344,7 @@ function spawnLevelEntities(levelId) {
 }
 
 function resetPlayer() {
-  player.x = selectedLevel.id <= 5 ? 90 : GAME_WIDTH / 2;
+  player.x = selectedLevel.id <= 6 ? 90 : GAME_WIDTH / 2;
   player.y = GROUND_Y;
   player.vx = 0;
   player.vy = 0;
@@ -641,11 +664,12 @@ function updatePlayer(dt) {
     }
     player.facing = moveDir;
   } else {
-    // Apply smooth friction
-    if (Math.abs(player.vx) <= player.friction * dt) {
+    // Apply smooth friction (slippery low friction in Level 6: Frozen Kingdom)
+    const activeFriction = selectedLevel.id === 6 ? 260 : player.friction;
+    if (Math.abs(player.vx) <= activeFriction * dt) {
       player.vx = 0;
     } else {
-      player.vx -= Math.sign(player.vx) * player.friction * dt;
+      player.vx -= Math.sign(player.vx) * activeFriction * dt;
     }
   }
 
@@ -957,16 +981,17 @@ function updateCombatEntities(dt) {
     if (obs.hitFlash > 0) obs.hitFlash = Math.max(0, obs.hitFlash - dt);
   }
 
-  // Timed falling rocks in Level 4: Collapsing Fortress
-  if (selectedLevel.id === 4) {
+  // Timed falling rocks (Level 4) / ice blocks (Level 6)
+  if (selectedLevel.id === 4 || selectedLevel.id === 6) {
     rockSpawnTimer -= dt;
     if (rockSpawnTimer <= 0) {
-      rockSpawnTimer = 2.1 + Math.random() * 1.1;
+      rockSpawnTimer = selectedLevel.id === 6 ? 2.2 + Math.random() * 1.2 : 2.1 + Math.random() * 1.1;
       fallingRocks.push({
         x: 160 + Math.random() * 480,
         y: -28,
         vy: 140,
         radius: 16 + Math.random() * 6,
+        isIce: selectedLevel.id === 6,
       });
     }
     for (let i = fallingRocks.length - 1; i >= 0; i--) {
@@ -1648,14 +1673,22 @@ function drawFallingRocks() {
     ctx.beginPath();
     ctx.ellipse(r.x, GROUND_Y + 2, r.radius, 5, 0, 0, Math.PI * 2);
     ctx.fill();
-    // Falling rock boulder
-    ctx.fillStyle = "#475569";
-    ctx.beginPath();
-    ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "#94a3b8";
-    ctx.lineWidth = 2;
-    ctx.stroke();
+    // Falling rock boulder or ice block
+    if (r.isIce) {
+      ctx.fillStyle = "rgba(186, 230, 253, 0.9)";
+      ctx.fillRect(r.x - r.radius, r.y - r.radius, r.radius * 2, r.radius * 2);
+      ctx.strokeStyle = "#f0f9ff";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(r.x - r.radius, r.y - r.radius, r.radius * 2, r.radius * 2);
+    } else {
+      ctx.fillStyle = "#475569";
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#94a3b8";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
     ctx.restore();
   }
 }
@@ -1926,10 +1959,11 @@ function drawEnemies() {
     const isGuardian = enemy.variant === "guardian";
     const isArmored = enemy.variant === "armored";
     const isFire = enemy.variant === "fire";
-    ctx.fillStyle = enemy.hitFlash > 0 ? "#fff7ed" : isGuardian ? "#0e7490" : isArmored ? "#334155" : isFire ? "#b91c1c" : "#581c87";
+    const isIce = enemy.variant === "ice";
+    ctx.fillStyle = enemy.hitFlash > 0 ? "#fff7ed" : isGuardian ? "#0e7490" : isArmored ? "#334155" : isFire ? "#b91c1c" : isIce ? "#0284c7" : "#581c87";
     ctx.fillRect(x, y + 14, enemy.width, enemy.height - 14);
-    ctx.strokeStyle = isGuardian ? "#67e8f9" : isArmored ? "#cbd5e1" : isFire ? "#fbbf24" : "#c084fc";
-    ctx.lineWidth = isGuardian || isArmored || isFire ? 3 : 2;
+    ctx.strokeStyle = isGuardian ? "#67e8f9" : isArmored ? "#cbd5e1" : isFire ? "#fbbf24" : isIce ? "#e0f2fe" : "#c084fc";
+    ctx.lineWidth = isGuardian || isArmored || isFire || isIce ? 3 : 2;
     ctx.strokeRect(x, y + 14, enemy.width, enemy.height - 14);
 
     // Head
