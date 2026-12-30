@@ -30,7 +30,7 @@ const LEVEL_THEMES = {
   2: { name: "Forge of Destruction", sky: ["#1c0e13", "#3b171b", "#521e14", "#14090d"], moon: "#ffbf75", floor: ["#3a2323", "#241315", "#12090a"] },
   3: { name: "Crystal Cavern", sky: ["#091326", "#13294b", "#1e3a5f", "#080f1d"], moon: "#a5f3fc", floor: ["#1e2f47", "#121e30", "#080e18"] },
   4: { name: "Collapsing Fortress", sky: ["#14151c", "#262833", "#383440", "#0e0f14"], moon: "#cbd5e1", floor: ["#33303b", "#1f1d26", "#0f0e14"] },
-  5: { name: "Frostfang Ridge", sky: ["#122138", "#27476e", "#3d6b99", "#132030"], moon: "#f0f9ff", floor: ["#4b6584", "#2f4159", "#182230"] },
+  5: { name: "Volcanic Battlefield", sky: ["#240b0b", "#4f1612", "#7a2414", "#1a0908"], moon: "#fed7aa", floor: ["#3d1c16", "#26100d", "#120706"] },
   6: { name: "Blightmoor Marsh", sky: ["#101c13", "#1f3622", "#314d28", "#0d140f"], moon: "#d9f99d", floor: ["#263324", "#172016", "#0d120c"] },
   7: { name: "Sunspire Dunes", sky: ["#2b1912", "#6e381c", "#a65d28", "#26150e"], moon: "#fde68a", floor: ["#5e3f28", "#3d2819", "#1f130b"] },
   8: { name: "Obsidian Gate", sky: ["#140c18", "#28132e", "#3d1828", "#0d0810"], moon: "#fda4af", floor: ["#261d29", "#17111a", "#0b080d"] },
@@ -244,7 +244,35 @@ function spawnLevelEntities(levelId) {
     return;
   }
 
-  // Other realms (Levels 5–10)
+  if (levelId === 5) {
+    // Level 5: Volcanic Battlefield — lava rivers, fire creatures, rock barriers, cooling switch & limited energy
+    lavaZones = [
+      { x: 200, width: 120 },
+      { x: 470, width: 120 },
+    ];
+
+    platforms = [
+      { x: 205, y: 392, width: 105, height: 16, vx: 45, minX: 195, maxX: 250, deltaX: 0 },
+      { x: 475, y: 356, width: 105, height: 16, vx: 0, deltaX: 0, collapsible: true, triggered: false, collapseTimer: 0, respawnTimer: 0, fallen: false },
+    ];
+
+    switches = [
+      { id: nextEntityId++, x: 395, y: GROUND_Y, width: 32, height: 28, active: false, kind: "cool" },
+    ];
+
+    obstacles = [
+      { id: nextEntityId++, x: 155, y: GROUND_Y, width: 42, height: 68, hp: 70, maxHp: 70, type: "pillar", hitFlash: 0, alive: true },
+      { id: nextEntityId++, x: 625, y: GROUND_Y, width: 42, height: 68, hp: 70, maxHp: 70, type: "pillar", hitFlash: 0, alive: true },
+    ];
+
+    enemies = [
+      { id: nextEntityId++, x: 380, y: GROUND_Y, vx: 0, vy: 0, width: 44, height: 64, hp: 90, maxHp: 90, speed: 62, dir: -1, hitFlash: 0, alive: true, variant: "fire" },
+      { id: nextEntityId++, x: 665, y: GROUND_Y, vx: 0, vy: 0, width: 46, height: 68, hp: 100, maxHp: 100, speed: 66, dir: -1, hitFlash: 0, alive: true, variant: "fire" },
+    ];
+    return;
+  }
+
+  // Other realms (Levels 6–10)
   platforms = [
     { x: 150, y: 378, width: 130, height: 18 },
     { x: 510, y: 365, width: 130, height: 18 },
@@ -293,7 +321,7 @@ function spawnLevelEntities(levelId) {
 }
 
 function resetPlayer() {
-  player.x = selectedLevel.id <= 4 ? 90 : GAME_WIDTH / 2;
+  player.x = selectedLevel.id <= 5 ? 90 : GAME_WIDTH / 2;
   player.y = GROUND_Y;
   player.vx = 0;
   player.vy = 0;
@@ -847,8 +875,13 @@ function checkHammerCollisions() {
     if (circleIntersectsRect(hammer.headX, hammer.headY, hitRadius + 6, rx, ry, sw.width, sw.height)) {
       sw.active = true;
       hammer.hitIds.add(sw.id);
+      if (sw.kind === "cool") {
+        hammer.energy = Math.min(hammer.maxEnergy, hammer.energy + 50);
+        spawnDamageNumber(sw.x, sw.y - 36, "COOLED +50%", false, false);
+      } else {
+        spawnDamageNumber(sw.x, sw.y - 36, "UNLOCKED!", true, false);
+      }
       spawnSparks(sw.x, sw.y - 14, 16);
-      spawnDamageNumber(sw.x, sw.y - 36, "UNLOCKED!", true, false);
       screenShake = 6;
       playTone(680, 0.22, "triangle", 0.12);
     }
@@ -991,7 +1024,8 @@ function updateHammer(dt) {
   if (hammer.normalCooldown > 0) hammer.normalCooldown = Math.max(0, hammer.normalCooldown - dt);
   if (hammer.heavyCooldown > 0) hammer.heavyCooldown = Math.max(0, hammer.heavyCooldown - dt);
   if (hammer.energy < hammer.maxEnergy) {
-    hammer.energy = Math.min(hammer.maxEnergy, hammer.energy + hammer.energyRegen * dt);
+    const regenRate = selectedLevel.id === 5 ? 11 : hammer.energyRegen;
+    hammer.energy = Math.min(hammer.maxEnergy, hammer.energy + regenRate * dt);
   }
 
   // Linear acceleration of the warrior creates inertial lag on the hammer
@@ -1891,10 +1925,11 @@ function drawEnemies() {
     // Body
     const isGuardian = enemy.variant === "guardian";
     const isArmored = enemy.variant === "armored";
-    ctx.fillStyle = enemy.hitFlash > 0 ? "#fff7ed" : isGuardian ? "#0e7490" : isArmored ? "#334155" : "#581c87";
+    const isFire = enemy.variant === "fire";
+    ctx.fillStyle = enemy.hitFlash > 0 ? "#fff7ed" : isGuardian ? "#0e7490" : isArmored ? "#334155" : isFire ? "#b91c1c" : "#581c87";
     ctx.fillRect(x, y + 14, enemy.width, enemy.height - 14);
-    ctx.strokeStyle = isGuardian ? "#67e8f9" : isArmored ? "#cbd5e1" : "#c084fc";
-    ctx.lineWidth = isGuardian || isArmored ? 3 : 2;
+    ctx.strokeStyle = isGuardian ? "#67e8f9" : isArmored ? "#cbd5e1" : isFire ? "#fbbf24" : "#c084fc";
+    ctx.lineWidth = isGuardian || isArmored || isFire ? 3 : 2;
     ctx.strokeRect(x, y + 14, enemy.width, enemy.height - 14);
 
     // Head
