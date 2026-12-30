@@ -231,6 +231,10 @@ body {
     0 0 30px rgba(245, 193, 86, 0.2);
 }
 
+.modal-panel.modal-wide {
+  max-width: 720px;
+}
+
 .modal-title {
   font-size: 1.5rem;
   letter-spacing: 0.12em;
@@ -240,8 +244,8 @@ body {
 
 .level-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 10px;
   margin-bottom: 22px;
 }
 
@@ -249,8 +253,8 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 16px 10px;
+  gap: 5px;
+  padding: 12px 8px;
   font-family: inherit;
   color: var(--text-light);
   background: rgba(255, 255, 255, 0.04);

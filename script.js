@@ -3,6 +3,7 @@ const ctx = canvas.getContext("2d");
 
 const GAME_WIDTH = 800;
 const GAME_HEIGHT = 600;
+const GROUND_Y = 468;
 canvas.width = GAME_WIDTH;
 canvas.height = GAME_HEIGHT;
 
@@ -23,6 +24,20 @@ const backToMenuBtn = document.getElementById("backToMenuBtn");
 const levelCards = document.querySelectorAll(".level-card");
 const closeModalBtns = document.querySelectorAll(".close-modal-btn");
 
+// 10 Realm Themes
+const LEVEL_THEMES = {
+  1: { name: "Ironwood Keep", sky: ["#131326", "#262040", "#3b2638", "#12101a"], moon: "#fff1c9", floor: ["#2f2a38", "#1d1a24", "#0d0c12"] },
+  2: { name: "Emberforge Cavern", sky: ["#1c0e13", "#3b171b", "#521e14", "#14090d"], moon: "#ffbf75", floor: ["#3a2323", "#241315", "#12090a"] },
+  3: { name: "Stormpeak Citadel", sky: ["#0c1626", "#1b2e47", "#27415f", "#0d111a"], moon: "#dbeafe", floor: ["#283444", "#18202c", "#0c1018"] },
+  4: { name: "Sunken Sanctum", sky: ["#091a20", "#113640", "#164e54", "#091518"], moon: "#99f6e4", floor: ["#1d3338", "#122126", "#0a1216"] },
+  5: { name: "Frostfang Ridge", sky: ["#122138", "#27476e", "#3d6b99", "#132030"], moon: "#f0f9ff", floor: ["#4b6584", "#2f4159", "#182230"] },
+  6: { name: "Blightmoor Marsh", sky: ["#101c13", "#1f3622", "#314d28", "#0d140f"], moon: "#d9f99d", floor: ["#263324", "#172016", "#0d120c"] },
+  7: { name: "Sunspire Dunes", sky: ["#2b1912", "#6e381c", "#a65d28", "#26150e"], moon: "#fde68a", floor: ["#5e3f28", "#3d2819", "#1f130b"] },
+  8: { name: "Obsidian Gate", sky: ["#140c18", "#28132e", "#3d1828", "#0d0810"], moon: "#fda4af", floor: ["#261d29", "#17111a", "#0b080d"] },
+  9: { name: "Astral Spire", sky: ["#0e0c29", "#1e1a54", "#3b2878", "#0b0a1c"], moon: "#e9d5ff", floor: ["#2a2547", "#19152e", "#0c0a1a"] },
+  10: { name: "Throne of Titans", sky: ["#1a0e0a", "#472214", "#6e3a16", "#120a07"], moon: "#fef08a", floor: ["#3b2c20", "#241b13", "#120d09"] },
+};
+
 // Game State
 let gameState = "menu"; // "menu" | "playing"
 let soundEnabled = true;
@@ -31,6 +46,50 @@ let lastTime = 0;
 let elapsedTime = 0;
 let slamTimer = 0;
 let screenShake = 0;
+
+// Input State
+const keys = {
+  left: false,
+  right: false,
+  jump: false,
+};
+
+// Player Entity
+const player = {
+  x: GAME_WIDTH / 2,
+  y: GROUND_Y,
+  vx: 0,
+  vy: 0,
+  halfWidth: 28,
+  facing: 1,
+  onGround: true,
+  speed: 310,
+  accel: 2200,
+  friction: 1900,
+  jumpForce: -620,
+  gravity: 1650,
+  state: "idle", // "idle" | "run" | "jump" | "fall" | "attack"
+  animTime: 0,
+  attackTimer: 0,
+  attackDuration: 0.38,
+  squashX: 1,
+  squashY: 1,
+  coyoteTimer: 0,
+};
+
+function resetPlayer() {
+  player.x = GAME_WIDTH / 2;
+  player.y = GROUND_Y;
+  player.vx = 0;
+  player.vy = 0;
+  player.facing = 1;
+  player.onGround = true;
+  player.state = "idle";
+  player.attackTimer = 0;
+  player.squashX = 1;
+  player.squashY = 1;
+  player.coyoteTimer = 0;
+}
 
 // Audio Context (lazy initialized on user interaction)
 let audioCtx = null;
@@ -63,6 +122,27 @@ function playTone(freq, duration, type = "triangle", volume = 0.08) {
   osc.stop(audioCtx.currentTime + duration);
 }
 
+function playJumpSound() {
+  if (!soundEnabled) return;
+  ensureAudio();
+  if (!audioCtx) return;
+
+  const now = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = "triangle";
+  osc.frequency.setValueAtTime(180, now);
+  osc.frequency.exponentialRampToValueAtTime(420, now + 0.14);
+
+  gain.gain.setValueAtTime(0.1, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start(now);
+  osc.stop(now + 0.18);
+}
+
 function playHammerSlam() {
   if (!soundEnabled) return;
   ensureAudio();
@@ -73,18 +153,18 @@ function playHammerSlam() {
   const gain = audioCtx.createGain();
   osc.type = "sawtooth";
   osc.frequency.setValueAtTime(140, now);
-  osc.frequency.exponentialRampToValueAtTime(36, now + 0.35);
+  osc.frequency.exponentialRampToValueAtTime(36, now + 0.32);
 
   gain.gain.setValueAtTime(0.18, now);
-  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
 
   osc.connect(gain);
   gain.connect(audioCtx.destination);
   osc.start(now);
-  osc.stop(now + 0.4);
+  osc.stop(now + 0.36);
 }
 
-// Floating Embers
+// Particles (Embers & Dust)
 const embers = Array.from({ length: 34 }, () => ({
   x: Math.random() * GAME_WIDTH,
   y: Math.random() * GAME_HEIGHT,
@@ -95,15 +175,84 @@ const embers = Array.from({ length: 34 }, () => ({
   phase: Math.random() * Math.PI * 2,
 }));
 
+const dustParticles = [];
+
+function spawnDust(x, y, count = 6) {
+  for (let i = 0; i < count; i++) {
+    dustParticles.push({
+      x: x + (Math.random() - 0.5) * 28,
+      y: y - Math.random() * 6,
+      vx: (Math.random() - 0.5) * 120,
+      vy: -20 - Math.random() * 70,
+      size: 3 + Math.random() * 5,
+      life: 0.35 + Math.random() * 0.25,
+      maxLife: 0.6,
+    });
+  }
+}
+
+function triggerAttack() {
+  if (gameState !== "playing" || player.attackTimer > 0) return;
+  player.attackTimer = player.attackDuration;
+  slamTimer = player.attackDuration;
+  screenShake = 6;
+  playHammerSlam();
+}
+
+function triggerJump() {
+  if (gameState !== "playing") return;
+  if (player.onGround || player.coyoteTimer > 0) {
+    player.vy = player.jumpForce;
+    player.onGround = false;
+    player.coyoteTimer = 0;
+    player.squashX = 0.84;
+    player.squashY = 1.18;
+    spawnDust(player.x, GROUND_Y, 7);
+    playJumpSound();
+  }
+}
+
+// Keyboard Controls
+window.addEventListener("keydown", (e) => {
+  const code = e.code;
+  if (gameState === "playing" && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space"].includes(code)) {
+    e.preventDefault();
+  }
+
+  if (code === "ArrowLeft" || code === "KeyA") keys.left = true;
+  if (code === "ArrowRight" || code === "KeyD") keys.right = true;
+  if ((code === "Space" || code === "ArrowUp" || code === "KeyW") && !e.repeat) {
+    keys.jump = true;
+    triggerJump();
+  }
+  if ((code === "KeyJ" || code === "Enter") && !e.repeat) {
+    triggerAttack();
+  }
+});
+
+window.addEventListener("keyup", (e) => {
+  const code = e.code;
+  if (code === "ArrowLeft" || code === "KeyA") keys.left = false;
+  if (code === "ArrowRight" || code === "KeyD") keys.right = false;
+  if (code === "Space" || code === "ArrowUp" || code === "KeyW") keys.jump = false;
+});
+
+canvas.addEventListener("mousedown", () => {
+  if (gameState === "playing") {
+    triggerAttack();
+  }
+});
+
 // UI Event Listeners
 playBtn.addEventListener("click", () => {
   playHammerSlam();
+  resetPlayer();
   slamTimer = 0.55;
   screenShake = 8;
   gameState = "playing";
   mainMenu.classList.add("hidden");
   gameHud.classList.remove("hidden");
-  hudLevelName.textContent = selectedLevel.name;
+  hudLevelName.textContent = `Level ${selectedLevel.id}: ${selectedLevel.name}`;
 });
 
 levelsBtn.addEventListener("click", () => {
@@ -132,6 +281,9 @@ backToMenuBtn.addEventListener("click", () => {
   gameState = "menu";
   gameHud.classList.add("hidden");
   mainMenu.classList.remove("hidden");
+  keys.left = false;
+  keys.right = false;
+  keys.jump = false;
 });
 
 levelCards.forEach((card) => {
@@ -142,7 +294,7 @@ levelCards.forEach((card) => {
       id: Number(card.dataset.level),
       name: card.dataset.name,
     };
-    selectedLevelLabel.textContent = selectedLevel.name;
+    selectedLevelLabel.textContent = `${selectedLevel.id}. ${selectedLevel.name}`;
     playTone(580, 0.15, "triangle", 0.09);
   });
 });
@@ -155,6 +307,90 @@ closeModalBtns.forEach((btn) => {
   });
 });
 
+// Update Player Physics & Animation State
+function updatePlayer(dt) {
+  player.animTime += dt;
+
+  // Horizontal input
+  const moveDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+  if (moveDir !== 0) {
+    player.vx += moveDir * player.accel * dt;
+    if (Math.abs(player.vx) > player.speed) {
+      player.vx = moveDir * player.speed;
+    }
+    player.facing = moveDir;
+  } else {
+    // Apply smooth friction
+    if (Math.abs(player.vx) <= player.friction * dt) {
+      player.vx = 0;
+    } else {
+      player.vx -= Math.sign(player.vx) * player.friction * dt;
+    }
+  }
+
+  // Coyote timer
+  if (player.onGround) {
+    player.coyoteTimer = 0.1;
+  } else {
+    player.coyoteTimer = Math.max(0, player.coyoteTimer - dt);
+  }
+
+  // Apply gravity
+  player.vy += player.gravity * dt;
+
+  // Integrate position
+  player.x += player.vx * dt;
+  player.y += player.vy * dt;
+
+  // Horizontal arena bounds
+  if (player.x < player.halfWidth) {
+    player.x = player.halfWidth;
+    player.vx = 0;
+  } else if (player.x > GAME_WIDTH - player.halfWidth) {
+    player.x = GAME_WIDTH - player.halfWidth;
+    player.vx = 0;
+  }
+
+  // Ground collision
+  if (player.y >= GROUND_Y) {
+    if (!player.onGround && player.vy > 180) {
+      player.squashX = 1.18;
+      player.squashY = 0.84;
+      spawnDust(player.x, GROUND_Y, 8);
+    }
+    player.y = GROUND_Y;
+    player.vy = 0;
+    player.onGround = true;
+  } else {
+    player.onGround = false;
+  }
+
+  // Occasional run dust
+  if (player.onGround && Math.abs(player.vx) > 120 && Math.random() < dt * 10) {
+    spawnDust(player.x - player.facing * 14, GROUND_Y, 1);
+  }
+
+  // Attack timer
+  if (player.attackTimer > 0) {
+    player.attackTimer = Math.max(0, player.attackTimer - dt);
+  }
+
+  // Smooth squash & stretch recovery
+  player.squashX += (1 - player.squashX) * Math.min(1, dt * 14);
+  player.squashY += (1 - player.squashY) * Math.min(1, dt * 14);
+
+  // Determine animation state
+  if (player.attackTimer > 0) {
+    player.state = "attack";
+  } else if (!player.onGround) {
+    player.state = player.vy < 0 ? "jump" : "fall";
+  } else if (Math.abs(player.vx) > 18) {
+    player.state = "run";
+  } else {
+    player.state = "idle";
+  }
+}
+
 // Update Loop
 function update(deltaTime) {
   elapsedTime += deltaTime;
@@ -164,6 +400,10 @@ function update(deltaTime) {
   }
   if (screenShake > 0) {
     screenShake = Math.max(0, screenShake - deltaTime * 22);
+  }
+
+  if (gameState === "playing") {
+    updatePlayer(deltaTime);
   }
 
   for (const e of embers) {
@@ -176,28 +416,25 @@ function update(deltaTime) {
     if (e.x < -10) e.x = GAME_WIDTH + 10;
     if (e.x > GAME_WIDTH + 10) e.x = -10;
   }
+
+  for (let i = dustParticles.length - 1; i >= 0; i--) {
+    const p = dustParticles[i];
+    p.x += p.vx * deltaTime;
+    p.y += p.vy * deltaTime;
+    p.vy += 120 * deltaTime;
+    p.life -= deltaTime;
+    if (p.life <= 0) dustParticles.splice(i, 1);
+  }
 }
 
 // Drawing Functions
 function drawSkyAndMountains() {
+  const theme = LEVEL_THEMES[selectedLevel.id] || LEVEL_THEMES[1];
   const sky = ctx.createLinearGradient(0, 0, 0, GAME_HEIGHT);
-  if (selectedLevel.id === 2) {
-    // Emberforge Cavern palette
-    sky.addColorStop(0, "#1c0e13");
-    sky.addColorStop(0.5, "#3b171b");
-    sky.addColorStop(1, "#14090d");
-  } else if (selectedLevel.id === 3) {
-    // Stormpeak Citadel palette
-    sky.addColorStop(0, "#0c1626");
-    sky.addColorStop(0.5, "#1b2e47");
-    sky.addColorStop(1, "#0d111a");
-  } else {
-    // Ironwood Keep palette
-    sky.addColorStop(0, "#131326");
-    sky.addColorStop(0.45, "#262040");
-    sky.addColorStop(0.75, "#3b2638");
-    sky.addColorStop(1, "#12101a");
-  }
+  sky.addColorStop(0, theme.sky[0]);
+  sky.addColorStop(0.45, theme.sky[1]);
+  sky.addColorStop(0.75, theme.sky[2]);
+  sky.addColorStop(1, theme.sky[3]);
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
 
@@ -205,21 +442,21 @@ function drawSkyAndMountains() {
   const moonX = 560;
   const moonY = 135;
   const moonGlow = ctx.createRadialGradient(moonX, moonY, 18, moonX, moonY, 130);
-  moonGlow.addColorStop(0, "rgba(255, 232, 166, 0.92)");
-  moonGlow.addColorStop(0.35, "rgba(245, 193, 86, 0.25)");
+  moonGlow.addColorStop(0, "rgba(255, 232, 166, 0.85)");
+  moonGlow.addColorStop(0.35, "rgba(245, 193, 86, 0.22)");
   moonGlow.addColorStop(1, "rgba(245, 193, 86, 0)");
   ctx.fillStyle = moonGlow;
   ctx.beginPath();
   ctx.arc(moonX, moonY, 130, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = "#fff1c9";
+  ctx.fillStyle = theme.moon;
   ctx.beginPath();
   ctx.arc(moonX, moonY, 38, 0, Math.PI * 2);
   ctx.fill();
 
   // Distant mountain range
-  ctx.fillStyle = "rgba(18, 17, 30, 0.78)";
+  ctx.fillStyle = "rgba(18, 17, 30, 0.72)";
   ctx.beginPath();
   ctx.moveTo(0, 440);
   ctx.lineTo(130, 310);
@@ -234,11 +471,10 @@ function drawSkyAndMountains() {
   ctx.fill();
 
   // Distant citadel towers silhouette
-  ctx.fillStyle = "#11121c";
+  ctx.fillStyle = "rgba(15, 16, 26, 0.9)";
   ctx.fillRect(610, 290, 42, 150);
   ctx.fillRect(660, 250, 36, 190);
   ctx.fillRect(705, 310, 50, 130);
-  // Spires
   ctx.beginPath();
   ctx.moveTo(656, 250);
   ctx.lineTo(678, 198);
@@ -253,35 +489,32 @@ function drawSkyAndMountains() {
   ctx.fill();
 
   // Castle ground platform
-  const floorY = 468;
-  const floorGrad = ctx.createLinearGradient(0, floorY, 0, GAME_HEIGHT);
-  floorGrad.addColorStop(0, "#2f2a38");
-  floorGrad.addColorStop(0.25, "#1d1a24");
-  floorGrad.addColorStop(1, "#0d0c12");
+  const floorGrad = ctx.createLinearGradient(0, GROUND_Y, 0, GAME_HEIGHT);
+  floorGrad.addColorStop(0, theme.floor[0]);
+  floorGrad.addColorStop(0.25, theme.floor[1]);
+  floorGrad.addColorStop(1, theme.floor[2]);
   ctx.fillStyle = floorGrad;
-  ctx.fillRect(0, floorY, GAME_WIDTH, GAME_HEIGHT - floorY);
+  ctx.fillRect(0, GROUND_Y, GAME_WIDTH, GAME_HEIGHT - GROUND_Y);
 
   // Stone block highlights on floor
-  ctx.fillStyle = "rgba(245, 193, 86, 0.25)";
-  ctx.fillRect(0, floorY, GAME_WIDTH, 3);
+  ctx.fillStyle = "rgba(245, 193, 86, 0.3)";
+  ctx.fillRect(0, GROUND_Y, GAME_WIDTH, 3);
   ctx.strokeStyle = "rgba(255, 255, 255, 0.06)";
   ctx.lineWidth = 2;
   for (let x = 0; x < GAME_WIDTH; x += 64) {
     ctx.beginPath();
-    ctx.moveTo(x, floorY);
-    ctx.lineTo(x, floorY + 42);
+    ctx.moveTo(x, GROUND_Y);
+    ctx.lineTo(x, GROUND_Y + 42);
     ctx.stroke();
   }
 }
 
 function drawTorch(x, y) {
-  // Torch stand
   ctx.fillStyle = "#2b2533";
   ctx.fillRect(x - 6, y, 12, 95);
   ctx.fillStyle = "#7a541a";
   ctx.fillRect(x - 10, y - 4, 20, 8);
 
-  // Flicker glow
   const flicker = Math.sin(elapsedTime * 11 + x) * 4 + Math.cos(elapsedTime * 7) * 2;
   const glow = ctx.createRadialGradient(x, y - 14, 4, x, y - 14, 68 + flicker);
   glow.addColorStop(0, "rgba(255, 214, 102, 0.55)");
@@ -292,7 +525,6 @@ function drawTorch(x, y) {
   ctx.arc(x, y - 14, 68 + flicker, 0, Math.PI * 2);
   ctx.fill();
 
-  // Flame
   ctx.fillStyle = "#fb923c";
   ctx.beginPath();
   ctx.moveTo(x - 10, y - 4);
@@ -309,22 +541,66 @@ function drawTorch(x, y) {
   ctx.fill();
 }
 
-function drawWarrior(baseX, baseY) {
-  const breathe = Math.sin(elapsedTime * 2.4) * 3.5;
-  const capeWave = Math.sin(elapsedTime * 4.2) * 10;
-  const swingAngle =
-    slamTimer > 0
-      ? Math.sin((1 - slamTimer / 0.55) * Math.PI) * 1.15 - 0.15
-      : Math.sin(elapsedTime * 1.8) * 0.08;
+function drawWarrior(baseX, baseY, options = {}) {
+  const {
+    facing = 1,
+    animState = "idle",
+    squashX = 1,
+    squashY = 1,
+    attackProgress = 0,
+    scale = 1,
+  } = options;
+
+  const isRunning = animState === "run";
+  const isJumping = animState === "jump";
+  const isFalling = animState === "fall";
+  const isAttacking = animState === "attack";
+
+  const breathe = isRunning
+    ? Math.abs(Math.sin(elapsedTime * 11)) * -6
+    : Math.sin(elapsedTime * 2.4) * 3.5;
+
+  const lean = isRunning ? 0.1 : isJumping ? -0.06 : isFalling ? 0.08 : 0;
+  const legSwing = isRunning
+    ? Math.sin(elapsedTime * 11) * 18
+    : isJumping
+      ? -12
+      : isFalling
+        ? 10
+        : 0;
+
+  const capeWave = isRunning
+    ? 22 + Math.sin(elapsedTime * 12) * 10
+    : isJumping
+      ? 16
+      : Math.sin(elapsedTime * 4.2) * 10;
+
+  let swingAngle = Math.sin(elapsedTime * 1.8) * 0.08;
+  if (isRunning) {
+    swingAngle = Math.sin(elapsedTime * 11) * 0.22 - 0.1;
+  } else if (isJumping) {
+    swingAngle = -0.32;
+  } else if (isFalling) {
+    swingAngle = 0.18;
+  }
+  if (isAttacking || slamTimer > 0) {
+    const p = isAttacking ? attackProgress : 1 - slamTimer / 0.55;
+    swingAngle = Math.sin(p * Math.PI) * 1.6 - 0.25;
+  }
 
   ctx.save();
   ctx.translate(baseX, baseY);
 
-  // Ground shadow
-  ctx.fillStyle = "rgba(0, 0, 0, 0.52)";
+  // Ground shadow shrinks smoothly when airborne
+  const heightAboveGround = Math.max(0, GROUND_Y - baseY);
+  const shadowScale = Math.max(0.35, 1 - heightAboveGround / 280);
+  ctx.fillStyle = `rgba(0, 0, 0, ${0.5 * shadowScale})`;
   ctx.beginPath();
-  ctx.ellipse(0, 4, 62, 13, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, heightAboveGround + 4, 62 * scale * shadowScale, 13 * scale * shadowScale, 0, 0, Math.PI * 2);
   ctx.fill();
+
+  ctx.scale(facing * scale * squashX, scale * squashY);
+  ctx.rotate(lean);
 
   // Flowing crimson cape
   ctx.fillStyle = "#991b1b";
@@ -335,23 +611,33 @@ function drawWarrior(baseX, baseY) {
   ctx.quadraticCurveTo(-18, -76, 12, -132 + breathe);
   ctx.closePath();
   ctx.fill();
-
-  // Cape highlight edge
   ctx.strokeStyle = "#dc2626";
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  // Armored Legs
+  // Back leg
+  ctx.save();
+  ctx.translate(-16, -54);
+  ctx.rotate((-legSwing * Math.PI) / 180);
   ctx.fillStyle = "#334155";
-  ctx.fillRect(-26, -54, 18, 52);
-  ctx.fillRect(8, -54, 18, 52);
-  // Greaves & boots
+  ctx.fillRect(-9, 0, 18, 52);
   ctx.fillStyle = "#475569";
-  ctx.fillRect(-28, -28, 22, 26);
-  ctx.fillRect(6, -28, 22, 26);
+  ctx.fillRect(-11, 26, 22, 26);
   ctx.fillStyle = "#f5c156";
-  ctx.fillRect(-28, -32, 22, 5);
-  ctx.fillRect(6, -32, 22, 5);
+  ctx.fillRect(-11, 22, 22, 5);
+  ctx.restore();
+
+  // Front leg
+  ctx.save();
+  ctx.translate(16, -54);
+  ctx.rotate((legSwing * Math.PI) / 180);
+  ctx.fillStyle = "#334155";
+  ctx.fillRect(-9, 0, 18, 52);
+  ctx.fillStyle = "#475569";
+  ctx.fillRect(-11, 26, 22, 26);
+  ctx.fillStyle = "#f5c156";
+  ctx.fillRect(-11, 22, 22, 5);
+  ctx.restore();
 
   // Torso / Chestplate
   ctx.save();
@@ -366,7 +652,6 @@ function drawWarrior(baseX, baseY) {
   ctx.closePath();
   ctx.fill();
 
-  // Gold chest emblem & trim
   ctx.strokeStyle = "#f5c156";
   ctx.lineWidth = 3;
   ctx.stroke();
@@ -386,7 +671,7 @@ function drawWarrior(baseX, baseY) {
   ctx.fillStyle = "#f5c156";
   ctx.fillRect(-8, -72, 16, 16);
 
-  // Left & Right Pauldrons (Shoulder Armor)
+  // Pauldrons
   ctx.fillStyle = "#64748b";
   ctx.beginPath();
   ctx.arc(-34, -134, 18, Math.PI, Math.PI * 2);
@@ -443,7 +728,6 @@ function drawWarrior(baseX, baseY) {
   ctx.translate(32, -124);
   ctx.rotate(-0.35 + swingAngle);
 
-  // Arm
   ctx.fillStyle = "#475569";
   ctx.fillRect(-6, 0, 14, 48);
   ctx.fillStyle = "#f5c156";
@@ -459,16 +743,14 @@ function drawWarrior(baseX, baseY) {
   ctx.save();
   ctx.translate(0, -104);
 
-  // Golden rune aura around hammer head
-  const aura = ctx.createRadialGradient(0, 0, 10, 0, 0, 56);
-  aura.addColorStop(0, "rgba(255, 224, 130, 0.38)");
+  const aura = ctx.createRadialGradient(0, 0, 10, 0, 0, isAttacking ? 74 : 56);
+  aura.addColorStop(0, isAttacking ? "rgba(255, 232, 150, 0.72)" : "rgba(255, 224, 130, 0.38)");
   aura.addColorStop(1, "rgba(245, 193, 86, 0)");
   ctx.fillStyle = aura;
   ctx.beginPath();
-  ctx.arc(0, 0, 56, 0, Math.PI * 2);
+  ctx.arc(0, 0, isAttacking ? 74 : 56, 0, Math.PI * 2);
   ctx.fill();
 
-  // Steel head block
   const headGrad = ctx.createLinearGradient(-44, -22, 44, 22);
   headGrad.addColorStop(0, "#64748b");
   headGrad.addColorStop(0.5, "#cbd5e1");
@@ -479,12 +761,10 @@ function drawWarrior(baseX, baseY) {
   ctx.lineWidth = 3;
   ctx.strokeRect(-42, -24, 84, 48);
 
-  // Side beveled hammer caps
   ctx.fillStyle = "#94a3b8";
   ctx.fillRect(-48, -28, 10, 56);
   ctx.fillRect(38, -28, 10, 56);
 
-  // Glowing center rune
   ctx.fillStyle = "#ffe299";
   ctx.shadowColor = "#fbbf24";
   ctx.shadowBlur = 12;
@@ -504,6 +784,16 @@ function drawWarrior(baseX, baseY) {
   ctx.restore();
 }
 
+function drawDust() {
+  for (const p of dustParticles) {
+    const alpha = Math.max(0, p.life / p.maxLife) * 0.65;
+    ctx.fillStyle = `rgba(226, 214, 192, ${alpha})`;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
 function drawEmbers() {
   for (const e of embers) {
     ctx.fillStyle = `rgba(255, 196, 86, ${e.alpha * (0.6 + 0.4 * Math.sin(elapsedTime * 5 + e.phase))})`;
@@ -516,15 +806,15 @@ function drawEmbers() {
 function drawPlayingBanner() {
   ctx.save();
   ctx.textAlign = "center";
-  ctx.font = "700 28px Georgia, serif";
+  ctx.font = "700 24px Georgia, serif";
   ctx.fillStyle = "#ffe299";
   ctx.shadowColor = "rgba(0, 0, 0, 0.85)";
   ctx.shadowBlur = 10;
-  ctx.fillText(selectedLevel.name, GAME_WIDTH / 2, 130);
+  ctx.fillText(`Realm ${selectedLevel.id}: ${selectedLevel.name}`, GAME_WIDTH / 2, 105);
 
-  ctx.font = "400 16px Georgia, serif";
-  ctx.fillStyle = "rgba(244, 239, 230, 0.82)";
-  ctx.fillText("Your warrior awaits the next challenge!", GAME_WIDTH / 2, 162);
+  ctx.font = "400 14px Georgia, serif";
+  ctx.fillStyle = "rgba(244, 239, 230, 0.8)";
+  ctx.fillText("A/D or Arrows: Move  •  W/Space: Jump  •  Click/J: Hammer Swing", GAME_WIDTH / 2, 132);
   ctx.restore();
 }
 
@@ -539,15 +829,24 @@ function draw() {
   ctx.clearRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
   drawSkyAndMountains();
   drawTorch(710, 385);
+
   if (gameState === "playing") {
     drawTorch(90, 385);
-    drawWarrior(GAME_WIDTH / 2, 468);
+    drawDust();
+    drawWarrior(player.x, player.y, {
+      facing: player.facing,
+      animState: player.state,
+      squashX: player.squashX,
+      squashY: player.squashY,
+      attackProgress: player.attackTimer > 0 ? 1 - player.attackTimer / player.attackDuration : 0,
+      scale: 0.78,
+    });
     drawPlayingBanner();
   } else {
-    drawWarrior(585, 468);
+    drawWarrior(585, GROUND_Y, { facing: 1, animState: "idle", scale: 1 });
   }
-  drawEmbers();
 
+  drawEmbers();
   ctx.restore();
 }
 
