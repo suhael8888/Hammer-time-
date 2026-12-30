@@ -33,7 +33,7 @@ const LEVEL_THEMES = {
   5: { name: "Volcanic Battlefield", sky: ["#240b0b", "#4f1612", "#7a2414", "#1a0908"], moon: "#fed7aa", floor: ["#3d1c16", "#26100d", "#120706"] },
   6: { name: "Frozen Kingdom", sky: ["#0c1e33", "#1e3a5f", "#3b6e9c", "#0f2336"], moon: "#e0f2fe", floor: ["#7dd3fc", "#38bdf8", "#0c4a6e"] },
   7: { name: "Shadow Arena", sky: ["#090612", "#170e2b", "#2a1440", "#06040a"], moon: "#c4b5fd", floor: ["#1f182e", "#120d1c", "#08060c"] },
-  8: { name: "Obsidian Gate", sky: ["#140c18", "#28132e", "#3d1828", "#0d0810"], moon: "#fda4af", floor: ["#261d29", "#17111a", "#0b080d"] },
+  8: { name: "Mechanical Dungeon", sky: ["#141312", "#262320", "#3a3228", "#0f0e0d"], moon: "#fcd34d", floor: ["#3b3630", "#24201c", "#12100e"] },
   9: { name: "Astral Spire", sky: ["#0e0c29", "#1e1a54", "#3b2878", "#0b0a1c"], moon: "#e9d5ff", floor: ["#2a2547", "#19152e", "#0c0a1a"] },
   10: { name: "Throne of Titans", sky: ["#1a0e0a", "#472214", "#6e3a16", "#120a07"], moon: "#fef08a", floor: ["#3b2c20", "#241b13", "#120d09"] },
 };
@@ -322,7 +322,31 @@ function spawnLevelEntities(levelId) {
     return;
   }
 
-  // Other realms (Levels 8–10)
+  if (levelId === 8) {
+    // Level 8: Mechanical Dungeon — switch combination, moving machinery, reinforced metal barriers & mech guards
+    platforms = [
+      { x: 185, y: 382, width: 130, height: 16, vx: 65, minX: 150, maxX: 280, deltaX: 0 },
+      { x: 470, y: 336, width: 130, height: 16, vx: -65, minX: 430, maxX: 560, deltaX: 0 },
+    ];
+
+    switches = [
+      { id: nextEntityId++, x: 250, y: 382, width: 32, height: 28, active: false },
+      { id: nextEntityId++, x: 535, y: 336, width: 32, height: 28, active: false },
+    ];
+
+    obstacles = [
+      { id: nextEntityId++, x: 350, y: GROUND_Y, width: 44, height: 82, hp: 110, maxHp: 110, type: "metal", hitFlash: 0, alive: true },
+      { id: nextEntityId++, x: 585, y: GROUND_Y, width: 44, height: 82, hp: 110, maxHp: 110, type: "metal", hitFlash: 0, alive: true },
+    ];
+
+    enemies = [
+      { id: nextEntityId++, x: 445, y: GROUND_Y, vx: 0, vy: 0, width: 48, height: 72, hp: 120, maxHp: 120, speed: 58, dir: -1, hitFlash: 0, alive: true, variant: "mech" },
+      { id: nextEntityId++, x: 655, y: GROUND_Y, vx: 0, vy: 0, width: 48, height: 72, hp: 120, maxHp: 120, speed: 62, dir: -1, hitFlash: 0, alive: true, variant: "mech" },
+    ];
+    return;
+  }
+
+  // Other realms (Levels 9–10)
   platforms = [
     { x: 150, y: 378, width: 130, height: 18 },
     { x: 510, y: 365, width: 130, height: 18 },
@@ -371,7 +395,7 @@ function spawnLevelEntities(levelId) {
 }
 
 function resetPlayer() {
-  player.x = selectedLevel.id <= 7 ? 90 : GAME_WIDTH / 2;
+  player.x = selectedLevel.id <= 8 ? 90 : GAME_WIDTH / 2;
   player.y = GROUND_Y;
   player.vx = 0;
   player.vy = 0;
@@ -2011,10 +2035,11 @@ function drawEnemies() {
     const isFire = enemy.variant === "fire";
     const isIce = enemy.variant === "ice";
     const isShadow = enemy.variant === "shadow";
-    ctx.fillStyle = enemy.hitFlash > 0 ? "#fff7ed" : isGuardian ? "#0e7490" : isArmored ? "#334155" : isFire ? "#b91c1c" : isIce ? "#0284c7" : isShadow ? "#1e1b4b" : "#581c87";
+    const isMech = enemy.variant === "mech";
+    ctx.fillStyle = enemy.hitFlash > 0 ? "#fff7ed" : isGuardian ? "#0e7490" : isArmored ? "#334155" : isFire ? "#b91c1c" : isIce ? "#0284c7" : isShadow ? "#1e1b4b" : isMech ? "#78350f" : "#581c87";
     ctx.fillRect(x, y + 14, enemy.width, enemy.height - 14);
-    ctx.strokeStyle = isGuardian ? "#67e8f9" : isArmored ? "#cbd5e1" : isFire ? "#fbbf24" : isIce ? "#e0f2fe" : isShadow ? "#a78bfa" : "#c084fc";
-    ctx.lineWidth = isGuardian || isArmored || isFire || isIce || isShadow ? 3 : 2;
+    ctx.strokeStyle = isGuardian ? "#67e8f9" : isArmored ? "#cbd5e1" : isFire ? "#fbbf24" : isIce ? "#e0f2fe" : isShadow ? "#a78bfa" : isMech ? "#fcd34d" : "#c084fc";
+    ctx.lineWidth = isGuardian || isArmored || isFire || isIce || isShadow || isMech ? 3 : 2;
     ctx.strokeRect(x, y + 14, enemy.width, enemy.height - 14);
 
     // Head
