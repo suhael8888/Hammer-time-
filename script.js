@@ -93,7 +93,68 @@ const hammer = {
   prevPlayerVx: 0,
   trail: [],
   sparks: [],
+  headX: GAME_WIDTH / 2,
+  headY: GROUND_Y - 120,
+  headRadius: 34,
+  attackType: "normal", // "normal" | "heavy"
+  normalCooldown: 0,
+  heavyCooldown: 0,
+  hitIds: new Set(),
 };
+
+// Combat entities (enemies, obstacles, floating damage numbers)
+let enemies = [];
+let obstacles = [];
+let damageNumbers = [];
+let nextEntityId = 1;
+let score = 0;
+
+function spawnLevelEntities(levelId) {
+  enemies = [];
+  obstacles = [];
+  damageNumbers = [];
+  const enemyCount = Math.min(2 + Math.floor(levelId * 0.7), 7);
+  const baseHp = 45 + levelId * 18;
+
+  for (let i = 0; i < enemyCount; i++) {
+    const x = 140 + ((i + 0.5) / enemyCount) * (GAME_WIDTH - 220);
+    // Keep initial spawn away from player center
+    const adjustedX = Math.abs(x - GAME_WIDTH / 2) < 95 ? x + (x < GAME_WIDTH / 2 ? -110 : 110) : x;
+    enemies.push({
+      id: nextEntityId++,
+      x: Math.max(60, Math.min(GAME_WIDTH - 60, adjustedX)),
+      y: GROUND_Y,
+      vx: 0,
+      vy: 0,
+      width: 44,
+      height: 64 + (levelId % 3) * 8,
+      hp: baseHp,
+      maxHp: baseHp,
+      speed: 45 + levelId * 5 + Math.random() * 18,
+      dir: Math.random() < 0.5 ? -1 : 1,
+      hitFlash: 0,
+      alive: true,
+    });
+  }
+
+  const obstacleCount = 2 + (levelId % 2);
+  for (let i = 0; i < obstacleCount; i++) {
+    const isPillar = (levelId + i) % 2 === 0;
+    const ox = i === 0 ? 185 : i === 1 ? 615 : 310 + (levelId % 3) * 60;
+    obstacles.push({
+      id: nextEntityId++,
+      x: ox,
+      y: GROUND_Y,
+      width: isPillar ? 42 : 46,
+      height: isPillar ? 68 : 44,
+      hp: isPillar ? 60 + levelId * 10 : 35 + levelId * 6,
+      maxHp: isPillar ? 60 + levelId * 10 : 35 + levelId * 6,
+      type: isPillar ? "pillar" : "crate",
+      hitFlash: 0,
+      alive: true,
+    });
+  }
+}
 
 function resetPlayer() {
   player.x = GAME_WIDTH / 2;
@@ -117,6 +178,11 @@ function resetPlayer() {
   hammer.prevPlayerVx = 0;
   hammer.trail = [];
   hammer.sparks = [];
+  hammer.normalCooldown = 0;
+  hammer.heavyCooldown = 0;
+  hammer.hitIds.clear();
+  score = 0;
+  spawnLevelEntities(selectedLevel.id);
 }
 
 // Audio Context (lazy initialized on user interaction)
@@ -235,16 +301,38 @@ function spawnSparks(x, y, count = 12) {
   }
 }
 
-function triggerAttack() {
-  if (gameState !== "playing" || hammer.swingTimer > 0) return;
-  player.attackTimer = player.attackDuration;
-  hammer.swingTimer = hammer.swingDuration;
+function triggerAttack(type = "normal") {
+  if (gameState !== "playing") return;
+  const isHeavy = type === "heavy";
+  if (isHeavy && hammer.heavyCooldown > 0) return;
+  if (!isHeavy && hammer.normalCooldown > 0) return;
+  if (hammer.swingTimer > 0) return;
+
+  hammer.attackType = type;
+  hammer.hitIds.clear();
   hammer.hasHitGround = false;
-  // Wind-up impulse then powerful forward torque
-  hammer.angularVelocity = -5.5;
-  hammer.swingTorque = 56;
+
+  if (isHeavy) {
+    hammer.swingDuration = 0.52;
+    hammer.swingTimer = hammer.swingDuration;
+    player.attackDuration = hammer.swingDuration;
+    player.attackTimer = hammer.swingDuration;
+    hammer.angularVelocity = -7.8;
+    hammer.swingTorque = 92;
+    hammer.heavyCooldown = 1.15;
+    screenShake = 8;
+  } else {
+    hammer.swingDuration = 0.34;
+    hammer.swingTimer = hammer.swingDuration;
+    player.attackDuration = hammer.swingDuration;
+    player.attackTimer = hammer.swingDuration;
+    hammer.angularVelocity = -5.5;
+    hammer.swingTorque = 58;
+    hammer.normalCooldown = 0.42;
+    screenShake = 5;
+  }
+
   slamTimer = player.attackDuration;
-  screenShake = 5;
   playHammerSlam();
 }
 
@@ -275,7 +363,10 @@ window.addEventListener("keydown", (e) => {
     triggerJump();
   }
   if ((code === "KeyJ" || code === "Enter") && !e.repeat) {
-    triggerAttack();
+    triggerAttack("normal");
+  }
+  if ((code === "KeyK" || code === "ShiftLeft" || code === "ShiftRight") && !e.repeat) {
+    triggerAttack("heavy");
   }
 });
 
@@ -286,10 +377,14 @@ window.addEventListener("keyup", (e) => {
   if (code === "Space" || code === "ArrowUp" || code === "KeyW") keys.jump = false;
 });
 
-canvas.addEventListener("mousedown", () => {
+canvas.addEventListener("mousedown", (e) => {
   if (gameState === "playing") {
-    triggerAttack();
+    triggerAttack(e.button === 2 ? "heavy" : "normal");
   }
+});
+
+canvas.addEventListener("contextmenu", (e) => {
+  if (gameState === "playing") e.preventDefault();
 });
 
 // UI Event Listeners
@@ -441,9 +536,146 @@ function updatePlayer(dt) {
 
   // Update giant hammer rotational physics
   updateHammer(dt);
+  updateCombatEntities(dt);
+}
+
+function circleIntersectsRect(cx, cy, r, rx, ry, rw, rh) {
+  const closestX = Math.max(rx, Math.min(cx, rx + rw));
+  const closestY = Math.max(ry, Math.min(cy, ry + rh));
+  const dx = cx - closestX;
+  const dy = cy - closestY;
+  return dx * dx + dy * dy <= r * r;
+}
+
+function spawnDamageNumber(x, y, amount, isCrit = false, isHeavy = false) {
+  damageNumbers.push({
+    x,
+    y,
+    text: isCrit ? `${amount}!` : `${amount}`,
+    vy: -85,
+    life: 0.75,
+    maxLife: 0.75,
+    color: isCrit ? "#fde047" : isHeavy ? "#fb923c" : "#f8fafc",
+    size: isCrit ? 24 : isHeavy ? 20 : 17,
+  });
+}
+
+function calculateDamage() {
+  const isHeavy = hammer.attackType === "heavy";
+  const baseDamage = isHeavy ? 42 : 22;
+  const momentumBonus = Math.abs(hammer.angularVelocity) * (isHeavy ? 3.2 : 1.8);
+  const levelScale = 1 + (selectedLevel.id - 1) * 0.08;
+  const isCrit = Math.abs(hammer.angularVelocity) > (isHeavy ? 8.5 : 7.0) && Math.random() < 0.35;
+  const total = Math.round((baseDamage + momentumBonus) * levelScale * (isCrit ? 1.5 : 1));
+  return { total, isCrit, isHeavy };
+}
+
+function checkHammerCollisions() {
+  if (hammer.swingTimer <= 0 || Math.abs(hammer.angularVelocity) < 2.2) return;
+
+  const isHeavy = hammer.attackType === "heavy";
+  const hitRadius = isHeavy ? 44 : 34;
+
+  for (const enemy of enemies) {
+    if (!enemy.alive || hammer.hitIds.has(enemy.id)) continue;
+    const rx = enemy.x - enemy.width / 2;
+    const ry = enemy.y - enemy.height;
+    if (circleIntersectsRect(hammer.headX, hammer.headY, hitRadius, rx, ry, enemy.width, enemy.height)) {
+      hammer.hitIds.add(enemy.id);
+      const { total, isCrit } = calculateDamage();
+      enemy.hp -= total;
+      enemy.hitFlash = 0.16;
+
+      // Apply impact force / knockback
+      const impactForce = isHeavy ? 380 : 220;
+      enemy.vx = player.facing * impactForce;
+      enemy.vy = isHeavy ? -240 : -130;
+
+      spawnSparks(enemy.x, enemy.y - enemy.height * 0.5, isHeavy ? 18 : 10);
+      spawnDamageNumber(enemy.x, enemy.y - enemy.height - 10, total, isCrit, isHeavy);
+      screenShake = Math.max(screenShake, isHeavy ? 11 : 6);
+      playTone(isHeavy ? 120 : 200, 0.12, "square", 0.1);
+
+      if (enemy.hp <= 0) {
+        enemy.alive = false;
+        score += 100 * selectedLevel.id;
+        spawnDust(enemy.x, enemy.y - 10, 14);
+      }
+    }
+  }
+
+  for (const obs of obstacles) {
+    if (!obs.alive || hammer.hitIds.has(obs.id)) continue;
+    const rx = obs.x - obs.width / 2;
+    const ry = obs.y - obs.height;
+    if (circleIntersectsRect(hammer.headX, hammer.headY, hitRadius, rx, ry, obs.width, obs.height)) {
+      hammer.hitIds.add(obs.id);
+      const { total, isCrit } = calculateDamage();
+      obs.hp -= total;
+      obs.hitFlash = 0.14;
+
+      spawnSparks(obs.x, obs.y - obs.height * 0.5, 10);
+      spawnDamageNumber(obs.x, obs.y - obs.height - 8, total, isCrit, isHeavy);
+      screenShake = Math.max(screenShake, isHeavy ? 8 : 4);
+      playTone(150, 0.1, "triangle", 0.08);
+
+      if (obs.hp <= 0) {
+        obs.alive = false;
+        score += 40 * selectedLevel.id;
+        spawnDust(obs.x, obs.y - 12, 12);
+      }
+    }
+  }
+}
+
+function updateCombatEntities(dt) {
+  for (const enemy of enemies) {
+    if (!enemy.alive) continue;
+    if (enemy.hitFlash > 0) enemy.hitFlash = Math.max(0, enemy.hitFlash - dt);
+
+    // Knockback friction & gravity
+    enemy.vx *= Math.pow(0.08, dt);
+    enemy.vy += 1200 * dt;
+    enemy.x += enemy.vx * dt;
+    enemy.y += enemy.vy * dt;
+
+    if (enemy.y >= GROUND_Y) {
+      enemy.y = GROUND_Y;
+      enemy.vy = 0;
+    }
+
+    // Simple patrol when not knocked back
+    if (Math.abs(enemy.vx) < 25) {
+      enemy.x += enemy.dir * enemy.speed * dt;
+      if (enemy.x < 55) {
+        enemy.x = 55;
+        enemy.dir = 1;
+      } else if (enemy.x > GAME_WIDTH - 55) {
+        enemy.x = GAME_WIDTH - 55;
+        enemy.dir = -1;
+      }
+    } else {
+      enemy.x = Math.max(40, Math.min(GAME_WIDTH - 40, enemy.x));
+    }
+  }
+
+  for (const obs of obstacles) {
+    if (obs.hitFlash > 0) obs.hitFlash = Math.max(0, obs.hitFlash - dt);
+  }
+
+  for (let i = damageNumbers.length - 1; i >= 0; i--) {
+    const d = damageNumbers[i];
+    d.y += d.vy * dt;
+    d.vy += 180 * dt;
+    d.life -= dt;
+    if (d.life <= 0) damageNumbers.splice(i, 1);
+  }
 }
 
 function updateHammer(dt) {
+  if (hammer.normalCooldown > 0) hammer.normalCooldown = Math.max(0, hammer.normalCooldown - dt);
+  if (hammer.heavyCooldown > 0) hammer.heavyCooldown = Math.max(0, hammer.heavyCooldown - dt);
+
   // Linear acceleration of the warrior creates inertial lag on the hammer
   const playerAccelX = dt > 0 ? (player.vx - hammer.prevPlayerVx) / dt : 0;
   hammer.prevPlayerVx = player.vx;
@@ -510,6 +742,10 @@ function updateHammer(dt) {
   const headRadius = 116 * scale;
   const headWorldX = shoulderX + Math.sin(hammer.angle) * headRadius * player.facing;
   const headWorldY = shoulderY - Math.cos(hammer.angle) * headRadius;
+  hammer.headX = headWorldX;
+  hammer.headY = headWorldY;
+
+  checkHammerCollisions();
 
   if (Math.abs(hammer.angularVelocity) > 2.2) {
     hammer.trail.push({ x: headWorldX, y: headWorldY, alpha: 0.75 });
@@ -974,6 +1210,140 @@ function drawEmbers() {
   }
 }
 
+function drawObstacles() {
+  for (const obs of obstacles) {
+    if (!obs.alive) continue;
+    const x = obs.x - obs.width / 2;
+    const y = obs.y - obs.height;
+    ctx.save();
+    if (obs.type === "pillar") {
+      ctx.fillStyle = obs.hitFlash > 0 ? "#fef08a" : "#475569";
+      ctx.fillRect(x, y, obs.width, obs.height);
+      ctx.strokeStyle = "#94a3b8";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x, y, obs.width, obs.height);
+      ctx.fillStyle = "#334155";
+      ctx.fillRect(x - 4, y, obs.width + 8, 10);
+      ctx.fillRect(x - 4, obs.y - 10, obs.width + 8, 10);
+    } else {
+      ctx.fillStyle = obs.hitFlash > 0 ? "#fef08a" : "#78492a";
+      ctx.fillRect(x, y, obs.width, obs.height);
+      ctx.strokeStyle = "#c28550";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x, y, obs.width, obs.height);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + obs.width, y + obs.height);
+      ctx.moveTo(x + obs.width, y);
+      ctx.lineTo(x, y + obs.height);
+      ctx.stroke();
+    }
+    // Small HP bar if damaged
+    if (obs.hp < obs.maxHp) {
+      const ratio = Math.max(0, obs.hp / obs.maxHp);
+      ctx.fillStyle = "rgba(0,0,0,0.6)";
+      ctx.fillRect(x, y - 9, obs.width, 5);
+      ctx.fillStyle = "#fbbf24";
+      ctx.fillRect(x, y - 9, obs.width * ratio, 5);
+    }
+    ctx.restore();
+  }
+}
+
+function drawEnemies() {
+  for (const enemy of enemies) {
+    if (!enemy.alive) continue;
+    const x = enemy.x - enemy.width / 2;
+    const y = enemy.y - enemy.height;
+    ctx.save();
+
+    // Shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+    ctx.beginPath();
+    ctx.ellipse(enemy.x, GROUND_Y + 3, 24, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Body
+    ctx.fillStyle = enemy.hitFlash > 0 ? "#fff7ed" : "#581c87";
+    ctx.fillRect(x, y + 14, enemy.width, enemy.height - 14);
+    ctx.strokeStyle = "#c084fc";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x, y + 14, enemy.width, enemy.height - 14);
+
+    // Head
+    ctx.fillStyle = enemy.hitFlash > 0 ? "#ffffff" : "#3b0764";
+    ctx.beginPath();
+    ctx.arc(enemy.x, y + 12, 16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#a855f7";
+    ctx.stroke();
+
+    // Glowing eyes
+    ctx.fillStyle = "#ef4444";
+    const eyeOffset = enemy.dir * 5;
+    ctx.fillRect(enemy.x + eyeOffset - 4, y + 8, 4, 4);
+    ctx.fillRect(enemy.x + eyeOffset + 2, y + 8, 4, 4);
+
+    // Health bar
+    const ratio = Math.max(0, enemy.hp / enemy.maxHp);
+    ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
+    ctx.fillRect(x - 4, y - 16, enemy.width + 8, 6);
+    ctx.fillStyle = ratio > 0.4 ? "#ef4444" : "#f97316";
+    ctx.fillRect(x - 4, y - 16, (enemy.width + 8) * ratio, 6);
+
+    ctx.restore();
+  }
+}
+
+function drawDamageNumbers() {
+  for (const d of damageNumbers) {
+    const alpha = Math.max(0, d.life / d.maxLife);
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.font = `700 ${d.size}px Georgia, serif`;
+    ctx.fillStyle = d.color;
+    ctx.globalAlpha = alpha;
+    ctx.shadowColor = "rgba(0,0,0,0.9)";
+    ctx.shadowBlur = 6;
+    ctx.fillText(d.text, d.x, d.y);
+    ctx.restore();
+  }
+}
+
+function drawCombatHud() {
+  const aliveEnemies = enemies.filter((e) => e.alive).length;
+  ctx.save();
+  // Bottom-left cooldown bars
+  const barX = 18;
+  const barY = GAME_HEIGHT - 54;
+  const barW = 132;
+  const barH = 12;
+
+  ctx.font = "700 11px 'Segoe UI', sans-serif";
+  ctx.fillStyle = "#f4efe6";
+  ctx.fillText("NORMAL [J / LMB]", barX, barY - 4);
+  ctx.fillStyle = "rgba(0,0,0,0.6)";
+  ctx.fillRect(barX, barY, barW, barH);
+  const nReady = 1 - hammer.normalCooldown / 0.42;
+  ctx.fillStyle = nReady >= 1 ? "#fbbf24" : "#94a3b8";
+  ctx.fillRect(barX, barY, barW * Math.max(0, nReady), barH);
+
+  ctx.fillStyle = "#f4efe6";
+  ctx.fillText("HEAVY [K / RMB]", barX, barY + 26);
+  ctx.fillStyle = "rgba(0,0,0,0.6)";
+  ctx.fillRect(barX, barY + 30, barW, barH);
+  const hReady = 1 - hammer.heavyCooldown / 1.15;
+  ctx.fillStyle = hReady >= 1 ? "#f97316" : "#64748b";
+  ctx.fillRect(barX, barY + 30, barW * Math.max(0, hReady), barH);
+
+  // Bottom-right score & foes remaining
+  ctx.textAlign = "right";
+  ctx.font = "700 14px Georgia, serif";
+  ctx.fillStyle = "#ffe299";
+  ctx.fillText(`Foes: ${aliveEnemies}   Score: ${score}`, GAME_WIDTH - 18, GAME_HEIGHT - 22);
+  ctx.restore();
+}
+
 function drawPlayingBanner() {
   ctx.save();
   ctx.textAlign = "center";
@@ -983,9 +1353,9 @@ function drawPlayingBanner() {
   ctx.shadowBlur = 10;
   ctx.fillText(`Realm ${selectedLevel.id}: ${selectedLevel.name}`, GAME_WIDTH / 2, 105);
 
-  ctx.font = "400 14px Georgia, serif";
+  ctx.font = "400 13px Georgia, serif";
   ctx.fillStyle = "rgba(244, 239, 230, 0.8)";
-  ctx.fillText("A/D or Arrows: Move  •  W/Space: Jump  •  Click/J: Hammer Swing", GAME_WIDTH / 2, 132);
+  ctx.fillText("A/D: Move  •  W/Space: Jump  •  J/LMB: Normal  •  K/RMB: Heavy Smash", GAME_WIDTH / 2, 130);
   ctx.restore();
 }
 
@@ -1003,6 +1373,8 @@ function draw() {
 
   if (gameState === "playing") {
     drawTorch(90, 385);
+    drawObstacles();
+    drawEnemies();
     drawDust();
     drawHammerTrail();
     drawWarrior(player.x, player.y, {
@@ -1015,7 +1387,9 @@ function draw() {
       scale: 0.78,
     });
     drawSparks();
+    drawDamageNumbers();
     drawPlayingBanner();
+    drawCombatHud();
   } else {
     drawWarrior(585, GROUND_Y, { facing: 1, animState: "idle", scale: 1 });
   }
