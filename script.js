@@ -119,6 +119,8 @@ let rockSpawnTimer = 1.6;
 let damageNumbers = [];
 let nextEntityId = 1;
 let score = 0;
+let levelTimer = 100;
+let levelBonusAwarded = false;
 let levelCleared = false;
 let currentWave = 1;
 let maxWaves = 1;
@@ -491,6 +493,8 @@ function resetPlayer() {
   hammer.energy = hammer.maxEnergy;
   hammer.hitIds.clear();
   score = 0;
+  levelTimer = 80 + selectedLevel.id * 10;
+  levelBonusAwarded = false;
   spawnLevelEntities(selectedLevel.id);
 }
 
@@ -967,7 +971,7 @@ function checkHammerCollisions() {
       if (enemy.hp <= 0 && !enemy.dying) {
         enemy.dying = true;
         enemy.dyingTimer = 0.42;
-        score += 100 * selectedLevel.id;
+        score += (enemy.variant === "boss" ? 1500 : 100 * selectedLevel.id);
         spawnDust(enemy.x, enemy.y - 10, 14);
         spawnSparks(enemy.x, enemy.y - enemy.height * 0.5, 16);
       }
@@ -1038,6 +1042,9 @@ function checkHammerCollisions() {
 
 function updateCombatEntities(dt) {
   if (player.invulnTimer > 0) player.invulnTimer = Math.max(0, player.invulnTimer - dt);
+  if (!levelCleared) {
+    levelTimer = Math.max(0, levelTimer - dt);
+  }
 
   // Update moving & collapsing platforms
   for (const plat of platforms) {
@@ -1220,6 +1227,11 @@ function updateCombatEntities(dt) {
     const nearGate = Math.abs(player.x - exitGate.x) < 42 && Math.abs(player.y - exitGate.y) < 48;
     if (nearGate) {
       levelCleared = true;
+      if (!levelBonusAwarded) {
+        levelBonusAwarded = true;
+        const timeBonus = Math.round(levelTimer * 10);
+        score += timeBonus + selectedLevel.id * 150;
+      }
       playTone(720, 0.28, "triangle", 0.12);
     }
   }
@@ -2249,6 +2261,12 @@ function drawCombatHud() {
     ctx.lineWidth = 2;
     ctx.strokeRect(bx, by, bw, 14);
   }
+
+  // Countdown Timer (top-center)
+  ctx.textAlign = "center";
+  ctx.font = "700 16px 'Segoe UI', sans-serif";
+  ctx.fillStyle = levelTimer <= 15 ? "#f87171" : "#fde68a";
+  ctx.fillText(`TIME: ${Math.ceil(levelTimer)}s`, GAME_WIDTH / 2, 26);
 
   // Player HP bar (top-right under menu button)
   const hpW = 150;
