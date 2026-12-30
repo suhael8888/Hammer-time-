@@ -27,7 +27,7 @@ const closeModalBtns = document.querySelectorAll(".close-modal-btn");
 // 10 Realm Themes
 const LEVEL_THEMES = {
   1: { name: "Ironwood Keep", sky: ["#131326", "#262040", "#3b2638", "#12101a"], moon: "#fff1c9", floor: ["#2f2a38", "#1d1a24", "#0d0c12"] },
-  2: { name: "Emberforge Cavern", sky: ["#1c0e13", "#3b171b", "#521e14", "#14090d"], moon: "#ffbf75", floor: ["#3a2323", "#241315", "#12090a"] },
+  2: { name: "Forge of Destruction", sky: ["#1c0e13", "#3b171b", "#521e14", "#14090d"], moon: "#ffbf75", floor: ["#3a2323", "#241315", "#12090a"] },
   3: { name: "Stormpeak Citadel", sky: ["#0c1626", "#1b2e47", "#27415f", "#0d111a"], moon: "#dbeafe", floor: ["#283444", "#18202c", "#0c1018"] },
   4: { name: "Sunken Sanctum", sky: ["#091a20", "#113640", "#164e54", "#091518"], moon: "#99f6e4", floor: ["#1d3338", "#122126", "#0a1216"] },
   5: { name: "Frostfang Ridge", sky: ["#122138", "#27476e", "#3d6b99", "#132030"], moon: "#f0f9ff", floor: ["#4b6584", "#2f4159", "#182230"] },
@@ -100,12 +100,17 @@ const hammer = {
   normalCooldown: 0,
   heavyCooldown: 0,
   hitIds: new Set(),
+  energy: 100,
+  maxEnergy: 100,
+  energyRegen: 22,
 };
 
-// Combat entities (enemies, obstacles, platforms, exit gate, floating damage numbers)
+// Combat entities (enemies, obstacles, platforms, switches, lava, exit gate)
 let enemies = [];
 let obstacles = [];
 let platforms = [];
+let switches = [];
+let lavaZones = [];
 let damageNumbers = [];
 let nextEntityId = 1;
 let score = 0;
@@ -133,6 +138,8 @@ function spawnLevelEntities(levelId) {
   enemies = [];
   obstacles = [];
   platforms = [];
+  switches = [];
+  lavaZones = [];
   damageNumbers = [];
   resetObjectives();
 
@@ -154,6 +161,33 @@ function spawnLevelEntities(levelId) {
     enemies = [
       { id: nextEntityId++, x: 490, y: GROUND_Y, vx: 0, vy: 0, width: 44, height: 64, hp: 50, maxHp: 50, speed: 42, dir: -1, hitFlash: 0, alive: true },
       { id: nextEntityId++, x: 640, y: GROUND_Y, vx: 0, vy: 0, width: 44, height: 64, hp: 50, maxHp: 50, speed: 48, dir: -1, hitFlash: 0, alive: true },
+    ];
+    return;
+  }
+
+  if (levelId === 2) {
+    // Level 2: Forge of Destruction — lava pit, moving platform, metal barriers, forge switch & enemy warriors
+    lavaZones = [
+      { x: 255, width: 190 },
+    ];
+
+    platforms = [
+      { x: 265, y: 392, width: 110, height: 16, vx: 72, minX: 255, maxX: 355, deltaX: 0 },
+      { x: 470, y: 330, width: 120, height: 16, vx: 0, minX: 470, maxX: 470, deltaX: 0 },
+    ];
+
+    switches = [
+      { id: nextEntityId++, x: 530, y: 330, width: 32, height: 28, active: false },
+    ];
+
+    obstacles = [
+      { id: nextEntityId++, x: 185, y: GROUND_Y, width: 42, height: 74, hp: 85, maxHp: 85, type: "metal", hitFlash: 0, alive: true },
+      { id: nextEntityId++, x: 585, y: GROUND_Y, width: 42, height: 74, hp: 85, maxHp: 85, type: "metal", hitFlash: 0, alive: true },
+    ];
+
+    enemies = [
+      { id: nextEntityId++, x: 515, y: GROUND_Y, vx: 0, vy: 0, width: 46, height: 68, hp: 78, maxHp: 78, speed: 58, dir: -1, hitFlash: 0, alive: true, variant: "warrior" },
+      { id: nextEntityId++, x: 650, y: GROUND_Y, vx: 0, vy: 0, width: 46, height: 68, hp: 78, maxHp: 78, speed: 62, dir: -1, hitFlash: 0, alive: true, variant: "warrior" },
     ];
     return;
   }
@@ -207,7 +241,7 @@ function spawnLevelEntities(levelId) {
 }
 
 function resetPlayer() {
-  player.x = selectedLevel.id === 1 ? 95 : GAME_WIDTH / 2;
+  player.x = selectedLevel.id <= 2 ? 90 : GAME_WIDTH / 2;
   player.y = GROUND_Y;
   player.vx = 0;
   player.vy = 0;
@@ -230,6 +264,7 @@ function resetPlayer() {
   hammer.sparks = [];
   hammer.normalCooldown = 0;
   hammer.heavyCooldown = 0;
+  hammer.energy = hammer.maxEnergy;
   hammer.hitIds.clear();
   score = 0;
   spawnLevelEntities(selectedLevel.id);
@@ -354,10 +389,17 @@ function spawnSparks(x, y, count = 12) {
 function triggerAttack(type = "normal") {
   if (gameState !== "playing") return;
   const isHeavy = type === "heavy";
+  const energyCost = isHeavy ? 28 : 10;
   if (isHeavy && hammer.heavyCooldown > 0) return;
   if (!isHeavy && hammer.normalCooldown > 0) return;
   if (hammer.swingTimer > 0) return;
+  if (hammer.energy < energyCost) {
+    spawnDamageNumber(player.x, player.y - 125, "LOW ENERGY", false, false);
+    playTone(140, 0.08, "sine", 0.06);
+    return;
+  }
 
+  hammer.energy = Math.max(0, hammer.energy - energyCost);
   hammer.attackType = type;
   hammer.hitIds.clear();
   hammer.hasHitGround = false;
@@ -554,12 +596,12 @@ function updatePlayer(dt) {
     player.vx = 0;
   }
 
-  // One-way platform collision
+  // One-way platform collision (carries player with moving platforms)
   let landed = false;
   if (player.vy >= 0) {
     for (const plat of platforms) {
       const withinX = player.x + player.halfWidth * 0.6 > plat.x && player.x - player.halfWidth * 0.6 < plat.x + plat.width;
-      const crossedTop = prevY <= plat.y + 8 && player.y >= plat.y;
+      const crossedTop = prevY <= plat.y + 10 && player.y >= plat.y;
       if (withinX && crossedTop) {
         if (!player.onGround && player.vy > 180) {
           player.squashX = 1.16;
@@ -567,6 +609,7 @@ function updatePlayer(dt) {
           spawnDust(player.x, plat.y, 6);
         }
         player.y = plat.y;
+        player.x += plat.deltaX || 0;
         player.vy = 0;
         player.onGround = true;
         landed = true;
@@ -575,17 +618,29 @@ function updatePlayer(dt) {
     }
   }
 
-  // Ground collision
+  // Ground collision (with lava hazard check)
   if (!landed) {
     if (player.y >= GROUND_Y) {
-      if (!player.onGround && player.vy > 180) {
-        player.squashX = 1.18;
-        player.squashY = 0.84;
-        spawnDust(player.x, GROUND_Y, 8);
+      const inLava = lavaZones.some((l) => player.x > l.x + 12 && player.x < l.x + l.width - 12);
+      if (inLava) {
+        spawnSparks(player.x, GROUND_Y, 16);
+        screenShake = 10;
+        playTone(110, 0.25, "sawtooth", 0.12);
+        player.x = 90;
+        player.y = GROUND_Y;
+        player.vx = 0;
+        player.vy = 0;
+        player.onGround = true;
+      } else {
+        if (!player.onGround && player.vy > 180) {
+          player.squashX = 1.18;
+          player.squashY = 0.84;
+          spawnDust(player.x, GROUND_Y, 8);
+        }
+        player.y = GROUND_Y;
+        player.vy = 0;
+        player.onGround = true;
       }
-      player.y = GROUND_Y;
-      player.vy = 0;
-      player.onGround = true;
     } else {
       player.onGround = false;
     }
@@ -709,9 +764,42 @@ function checkHammerCollisions() {
       }
     }
   }
+
+  // Check hammer hits against environment switches
+  for (const sw of switches) {
+    if (sw.active || hammer.hitIds.has(sw.id)) continue;
+    const rx = sw.x - sw.width / 2;
+    const ry = sw.y - sw.height;
+    if (circleIntersectsRect(hammer.headX, hammer.headY, hitRadius + 6, rx, ry, sw.width, sw.height)) {
+      sw.active = true;
+      hammer.hitIds.add(sw.id);
+      spawnSparks(sw.x, sw.y - 14, 16);
+      spawnDamageNumber(sw.x, sw.y - 36, "UNLOCKED!", true, false);
+      screenShake = 6;
+      playTone(680, 0.22, "triangle", 0.12);
+    }
+  }
 }
 
 function updateCombatEntities(dt) {
+  // Update moving platforms
+  for (const plat of platforms) {
+    if (plat.vx) {
+      const prevX = plat.x;
+      plat.x += plat.vx * dt;
+      if (plat.x <= plat.minX) {
+        plat.x = plat.minX;
+        plat.vx = Math.abs(plat.vx);
+      } else if (plat.x >= plat.maxX) {
+        plat.x = plat.maxX;
+        plat.vx = -Math.abs(plat.vx);
+      }
+      plat.deltaX = plat.x - prevX;
+    } else {
+      plat.deltaX = 0;
+    }
+  }
+
   for (const enemy of enemies) {
     if (!enemy.alive) continue;
     if (enemy.hitFlash > 0) enemy.hitFlash = Math.max(0, enemy.hitFlash - dt);
@@ -756,8 +844,9 @@ function updateCombatEntities(dt) {
 
   // Update objective & Exit Gate state
   const aliveCount = enemies.filter((e) => e.alive).length;
+  const allSwitchesActive = switches.every((s) => s.active);
   objectives.defeatedAll = aliveCount === 0;
-  exitGate.open = objectives.defeatedAll && (selectedLevel.id !== 1 || objectives.smashedTarget);
+  exitGate.open = objectives.defeatedAll && allSwitchesActive && (selectedLevel.id !== 1 || objectives.smashedTarget);
 
   if (exitGate.open && !levelCleared) {
     const nearGate = Math.abs(player.x - exitGate.x) < 42 && Math.abs(player.y - exitGate.y) < 48;
@@ -780,6 +869,9 @@ function advanceToNextLevel() {
 function updateHammer(dt) {
   if (hammer.normalCooldown > 0) hammer.normalCooldown = Math.max(0, hammer.normalCooldown - dt);
   if (hammer.heavyCooldown > 0) hammer.heavyCooldown = Math.max(0, hammer.heavyCooldown - dt);
+  if (hammer.energy < hammer.maxEnergy) {
+    hammer.energy = Math.min(hammer.maxEnergy, hammer.energy + hammer.energyRegen * dt);
+  }
 
   // Linear acceleration of the warrior creates inertial lag on the hammer
   const playerAccelX = dt > 0 ? (player.vx - hammer.prevPlayerVx) / dt : 0;
@@ -1315,6 +1407,50 @@ function drawEmbers() {
   }
 }
 
+function drawLavaZones() {
+  for (const lava of lavaZones) {
+    ctx.save();
+    const grad = ctx.createLinearGradient(0, GROUND_Y, 0, GROUND_Y + 42);
+    grad.addColorStop(0, "#fde047");
+    grad.addColorStop(0.28, "#f97316");
+    grad.addColorStop(1, "#991b1b");
+    ctx.fillStyle = grad;
+    ctx.fillRect(lava.x, GROUND_Y - 2, lava.width, GAME_HEIGHT - GROUND_Y + 2);
+
+    // Bubbling magma glow
+    const pulse = 0.55 + 0.35 * Math.sin(elapsedTime * 6);
+    ctx.fillStyle = `rgba(255, 224, 102, ${pulse})`;
+    for (let x = lava.x + 18; x < lava.x + lava.width - 14; x += 38) {
+      const bob = Math.sin(elapsedTime * 5 + x * 0.1) * 3;
+      ctx.beginPath();
+      ctx.ellipse(x, GROUND_Y + bob, 11, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
+function drawSwitches() {
+  for (const sw of switches) {
+    ctx.save();
+    ctx.fillStyle = "#334155";
+    ctx.fillRect(sw.x - 16, sw.y - 8, 32, 8);
+    ctx.fillStyle = sw.active ? "#22c55e" : "#f59e0b";
+    ctx.shadowColor = sw.active ? "#4ade80" : "#fbbf24";
+    ctx.shadowBlur = sw.active ? 14 : 8;
+    ctx.beginPath();
+    ctx.arc(sw.x, sw.y - 18, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    ctx.textAlign = "center";
+    ctx.font = "700 10px 'Segoe UI', sans-serif";
+    ctx.fillStyle = sw.active ? "#86efac" : "#fde68a";
+    ctx.fillText(sw.active ? "ACTIVE" : "HIT SWITCH", sw.x, sw.y - 34);
+    ctx.restore();
+  }
+}
+
 function drawPlatforms() {
   for (const plat of platforms) {
     ctx.save();
@@ -1375,33 +1511,60 @@ function drawExitGate() {
 }
 
 function drawObjectivesCard() {
-  if (selectedLevel.id !== 1) return;
-  const items = [
-    { done: objectives.movedLeft && objectives.movedRight, text: "Move Left & Right [A / D]" },
-    { done: objectives.jumped, text: "Jump [W / Space]" },
-    { done: objectives.smashedTarget, text: "Smash a Crate/Barrier [J / K]" },
-    { done: objectives.defeatedAll, text: "Defeat Training Foes" },
-    { done: levelCleared, text: "Enter the Exit Gate" },
-  ];
+  if (selectedLevel.id === 1) {
+    const items = [
+      { done: objectives.movedLeft && objectives.movedRight, text: "Move Left & Right [A / D]" },
+      { done: objectives.jumped, text: "Jump [W / Space]" },
+      { done: objectives.smashedTarget, text: "Smash a Crate/Barrier [J / K]" },
+      { done: objectives.defeatedAll, text: "Defeat Training Foes" },
+      { done: levelCleared, text: "Enter the Exit Gate" },
+    ];
 
-  ctx.save();
-  ctx.fillStyle = "rgba(12, 14, 22, 0.78)";
-  ctx.strokeStyle = "rgba(245, 193, 86, 0.5)";
-  ctx.lineWidth = 1.5;
-  ctx.fillRect(16, 78, 228, 108);
-  ctx.strokeRect(16, 78, 228, 108);
+    ctx.save();
+    ctx.fillStyle = "rgba(12, 14, 22, 0.78)";
+    ctx.strokeStyle = "rgba(245, 193, 86, 0.5)";
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(16, 78, 228, 108);
+    ctx.strokeRect(16, 78, 228, 108);
 
-  ctx.font = "700 11px Georgia, serif";
-  ctx.fillStyle = "#ffe299";
-  ctx.fillText("TRAINING OBJECTIVES", 28, 96);
+    ctx.font = "700 11px Georgia, serif";
+    ctx.fillStyle = "#ffe299";
+    ctx.fillText("TRAINING OBJECTIVES", 28, 96);
 
-  ctx.font = "600 11px 'Segoe UI', sans-serif";
-  items.forEach((item, idx) => {
-    const y = 115 + idx * 15;
-    ctx.fillStyle = item.done ? "#86efac" : "#e2e8f0";
-    ctx.fillText(`${item.done ? "✓" : "○"} ${item.text}`, 28, y);
-  });
-  ctx.restore();
+    ctx.font = "600 11px 'Segoe UI', sans-serif";
+    items.forEach((item, idx) => {
+      const y = 115 + idx * 15;
+      ctx.fillStyle = item.done ? "#86efac" : "#e2e8f0";
+      ctx.fillText(`${item.done ? "✓" : "○"} ${item.text}`, 28, y);
+    });
+    ctx.restore();
+  } else if (selectedLevel.id === 2) {
+    const switchDone = switches.every((s) => s.active);
+    const items = [
+      { done: switchDone, text: "Hit the Forge Switch" },
+      { done: objectives.defeatedAll, text: "Defeat Enemy Warriors" },
+      { done: levelCleared, text: "Enter the Exit Gate" },
+    ];
+
+    ctx.save();
+    ctx.fillStyle = "rgba(18, 10, 14, 0.82)";
+    ctx.strokeStyle = "rgba(249, 115, 22, 0.6)";
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(16, 78, 220, 78);
+    ctx.strokeRect(16, 78, 220, 78);
+
+    ctx.font = "700 11px Georgia, serif";
+    ctx.fillStyle = "#fdba74";
+    ctx.fillText("FORGE OBJECTIVES", 28, 96);
+
+    ctx.font = "600 11px 'Segoe UI', sans-serif";
+    items.forEach((item, idx) => {
+      const y = 115 + idx * 16;
+      ctx.fillStyle = item.done ? "#86efac" : "#f1f5f9";
+      ctx.fillText(`${item.done ? "✓" : "○"} ${item.text}`, 28, y);
+    });
+    ctx.restore();
+  }
 }
 
 function drawLevelClearedOverlay() {
@@ -1430,7 +1593,16 @@ function drawObstacles() {
     const x = obs.x - obs.width / 2;
     const y = obs.y - obs.height;
     ctx.save();
-    if (obs.type === "pillar") {
+    if (obs.type === "metal") {
+      ctx.fillStyle = obs.hitFlash > 0 ? "#fef08a" : "#334155";
+      ctx.fillRect(x, y, obs.width, obs.height);
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(x, y, obs.width, obs.height);
+      ctx.fillStyle = "#64748b";
+      ctx.fillRect(x + 4, y + 12, obs.width - 8, 6);
+      ctx.fillRect(x + 4, y + obs.height - 18, obs.width - 8, 6);
+    } else if (obs.type === "pillar") {
       ctx.fillStyle = obs.hitFlash > 0 ? "#fef08a" : "#475569";
       ctx.fillRect(x, y, obs.width, obs.height);
       ctx.strokeStyle = "#94a3b8";
@@ -1550,6 +1722,19 @@ function drawCombatHud() {
   ctx.fillStyle = hReady >= 1 ? "#f97316" : "#64748b";
   ctx.fillRect(barX, barY + 30, barW * Math.max(0, hReady), barH);
 
+  // Hammer Energy bar (bottom center)
+  const eW = 160;
+  const eX = GAME_WIDTH / 2 - eW / 2;
+  const eY = GAME_HEIGHT - 28;
+  ctx.font = "700 11px 'Segoe UI', sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#bae6fd";
+  ctx.fillText(`HAMMER ENERGY  ${Math.round(hammer.energy)}%`, GAME_WIDTH / 2, eY - 5);
+  ctx.fillStyle = "rgba(0,0,0,0.65)";
+  ctx.fillRect(eX, eY, eW, 11);
+  ctx.fillStyle = hammer.energy >= 28 ? "#38bdf8" : "#f87171";
+  ctx.fillRect(eX, eY, eW * (hammer.energy / hammer.maxEnergy), 11);
+
   // Bottom-right score & foes remaining
   ctx.textAlign = "right";
   ctx.font = "700 14px Georgia, serif";
@@ -1587,7 +1772,9 @@ function draw() {
 
   if (gameState === "playing") {
     drawTorch(90, 385);
+    drawLavaZones();
     drawPlatforms();
+    drawSwitches();
     drawExitGate();
     drawObstacles();
     drawEnemies();
